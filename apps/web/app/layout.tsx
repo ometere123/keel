@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: 'CoinGecko-led capital intelligence for Solana liquidity, execution and risk decisions.',
 };
 
-export const viewport: Viewport = { themeColor: '#eaf0ed', colorScheme: 'light' };
+export const viewport: Viewport = { themeColor: '#edf0f8', colorScheme: 'light' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

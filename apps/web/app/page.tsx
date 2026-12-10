@@ -454,7 +454,7 @@ export default function Home() {
               <div className="card-head"><div><h3>Exposure map</h3><small>Held-out CoinGecko history, not a fixed basket.</small></div><span className="beta">β {hedgeBeta?.toFixed(2) || '—'}</span></div>
               <div className="plot" aria-hidden>
                 <svg viewBox="0 0 400 160" preserveAspectRatio="none">
-                  <defs><linearGradient id="plotFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#11606a" stopOpacity=".24" /><stop offset="1" stopColor="#11606a" stopOpacity="0" /></linearGradient></defs>
+                  <defs><linearGradient id="plotFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#2a4fd0" stopOpacity=".24" /><stop offset="1" stopColor="#2a4fd0" stopOpacity="0" /></linearGradient></defs>
                   {[40, 80, 120].map((y) => <line key={y} x1="0" x2="400" y1={y} y2={y} className="gl" />)}
                   <path d="M0 100 C40 94 70 112 110 88 S180 56 220 74 S300 40 340 52 S385 34 400 28 L400 160 L0 160 Z" fill="url(#plotFill)" />
                   <path className="ln a" d="M0 100 C40 94 70 112 110 88 S180 56 220 74 S300 40 340 52 S385 34 400 28" />
