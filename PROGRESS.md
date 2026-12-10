@@ -19,6 +19,7 @@ Updated 2026-12-10.
 
 ## Verification completed for this release candidate
 
+- Final repository HEAD for this release is `cc2f14a6e659fa8cbdecf7415d3b63cc5c64dac9`; the deployed runtime remains the tested source commit recorded below.
 - `npm run lint`, `npm run typecheck`, `npm test` and `npm run build:worker` pass after the App Router split; browser and production verification are tracked below for the final deployment.
 - The finance and server-ablation suite passes 12 tests, including percentage-unit execution costs, no-false-fill completion, unknown fee/reward handling, objective-sensitive ranking, held-out hedge fitting and liquidation stress.
 - The deployed Worker reports live CoinGecko assets, 12 discovered pools, 90 OHLCV rows and quote-only gates; the liquidity-events endpoint is surfaced as unavailable when the provider does not publish events for the selected pool.
