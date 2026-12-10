@@ -26,7 +26,7 @@ Updated 2026-12-10.
 - The local decision smoke returns `mode: live-intelligence`, a selected historical hedge, 12 liquidation scenarios and an explicit pool-fee data gate when fee percentages are absent.
 - The refreshed indigo/violet/cyan UI stylesheet is present, with the landing page separated from the functional workspace. Final Vercel and Worker deployment identifiers are recorded after the final push.
 - Final runtime source is pushed to `main` at commit `fb778df71aa981802d4d33d6c5b29a96d3a5c78c`.
-- Production Vercel deployment `dpl_4aGNy6D6tD3GgcfRvQeJ8uCTyuyu` is `READY` at `https://keel-capital-decision-lab.vercel.app`; its deployment metadata is tied to repository commit `7e0d1c0d89069faf74e4666e7f6964a3697ca5c4`.
+- Production Vercel deployment `dpl_Ax8pgqnRD2rcBu2cmJ5YUYhLP3ka` is `READY` at `https://keel-capital-decision-lab.vercel.app`; its deployment metadata is tied to runtime commit `bdfd24b05cd7c083a93407db0be27ccb89c6fa5e`.
 - Production browser verification passed for `/`, all eight workspace routes, client navigation from Markets to Decision Lab, back navigation, direct loads, refresh-equivalent loads, and no horizontal overflow at desktop (1440px), tablet (1024px) and mobile (390px).
 - Final Worker deployment version is `391fd45d2a3b4fcfbf0df3b90f639880`; Worker verification returned CoinGecko markets with 12 pools, Jupiter Swap V2 quote-only evidence, private receipt write `201`, scoped activity `200`, and unauthenticated activity `401`.
 - Production API verification returned live CoinGecko market observations with 12 pools and 90 OHLCV rows, a six-alternative `live-intelligence` decision, and a three-policy TEMPO paper receipt with zero claimed fills.
