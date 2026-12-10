@@ -18,7 +18,7 @@ Updated 2026-12-10.
 - Bound Orca observations to pool and token mint identities and exposed explicit cost-basis, LP-vs-hold and migration gates when the evidence is insufficient.
 - Added Privy JWT verification, session expiry/revocation, wallet ownership challenges, D1 idempotency keys and durable observation/policy event tables.
 - Added integer ledger invariants and isolation checks.
-- Provisioned the scoped Cloudflare D1 database, applied migrations `0001_keel_core.sql` and `0002_private_receipts.sql`, deployed `keel-capital-api`, bound provider secrets, and enabled its workers.dev subdomain.
+- Provisioned the scoped Cloudflare D1 database, applied migrations `0001_keel_core.sql`, `0002_private_receipts.sql` and the authoritative lifecycle schema in `0003_authoritative_lifecycle.sql`, deployed `keel-capital-api`, bound provider secrets, and enabled its workers.dev subdomain.
 - Deployed the production Vercel project with `NEXT_PUBLIC_API_URL` pointing at the Worker; production health and provider routes were smoke-tested.
 
 ## Verification completed for this release candidate
@@ -27,8 +27,11 @@ Updated 2026-12-10.
 - The finance and server-ablation suite covers integer/raw-unit correctness, conservation, no-false-fill completion, unknown fee/reward/network handling, objective-sensitive ranking, held-out hedge fitting, liquidation stress, forward lifecycle, amount mismatch rejection and receipt replay.
 - The deployed Worker reports live CoinGecko assets, 12 discovered pools, 90 OHLCV rows and quote-only gates; the liquidity-events endpoint is surfaced as unavailable when the provider does not publish events for the selected pool.
 - The local decision smoke returns `mode: live-intelligence`, a selected historical hedge, 12 liquidation scenarios and an explicit pool-fee data gate when fee percentages are absent.
-- The refreshed indigo/violet/cyan UI stylesheet is present, with the landing page separated from the functional workspace. Final Vercel and Worker deployment identifiers are recorded after the final push.
-- Final Vercel and Worker identifiers are recorded here only after the final tested source is pushed and deployed. The previous identifiers above are historical baseline evidence, not the final release.
+- The current Chart design is preserved for the workspace, and `/` is a dedicated product introduction rather than a redirect. Production browser smoke passed direct loads and navigation for `/`, all eight workspace routes, desktop (1440px), tablet (1024px) and mobile (390px), with no horizontal overflow; refreshed evidence is in `docs/screenshots/`.
+- Final source is pushed to `main` at `63ea267e54ca01322a4827dcdcc105874572d85c`.
+- Final Vercel deployment `dpl_5nY8ksi3JmW6MZzFDYagDWMaWfEe` is `READY`, aliases `https://keel-capital-decision-lab.vercel.app`, and is tied to commit `63ea267e54ca01322a4827dcdcc105874572d85c`.
+- Final Worker deployment version is `9fed674f6e4740eea673292097d0dfce` (script tag `7551beae5bee448aaff6bb80cb8e05c3`) at `https://keel-capital-api.delealufejoel.workers.dev`; health confirms paper mode and all mainnet-send gates off.
+- Final Worker lifecycle smoke receipt `receipt_smoke-forward-1796928027243` proved CoinGecko-backed two-observation TEMPO persistence, three independent policy outcomes, unknown execution costs and `replayMatches: true`.
 
 ## Not silently claimed
 

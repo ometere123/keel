@@ -1,0 +1,31 @@
+{
+  "verifiedAt": "2026-12-10T18:40:43Z",
+  "sourceCommit": "63ea267e54ca01322a4827dcdcc105874572d85c",
+  "vercel": {
+    "deploymentId": "dpl_5nY8ksi3JmW6MZzFDYagDWMaWfEe",
+    "state": "READY",
+    "url": "https://keel-capital-decision-lab.vercel.app"
+  },
+  "worker": {
+    "deploymentVersion": "9fed674f6e4740eea673292097d0dfce",
+    "url": "https://keel-capital-api.delealufejoel.workers.dev",
+    "paper": true,
+    "mainnetSend": false
+  },
+  "browser": {
+    "routes": ["/", "/overview", "/markets", "/positions", "/decision-lab", "/execution", "/risk", "/activity", "/settings"],
+    "viewports": ["1440x1000", "1024x900", "390x844"],
+    "directLoads": true,
+    "backNavigation": true,
+    "horizontalOverflow": false
+  },
+  "tempo": {
+    "receiptId": "receipt_smoke-forward-1796928027243",
+    "marketSource": "CoinGecko",
+    "observations": 2,
+    "policyCount": 3,
+    "executionCostStatus": "unknown-when-network-fee-unobserved",
+    "replayMatches": true
+  },
+  "claimsNotMade": ["mainnet settlement", "backend signing", "Phoenix mainnet parity", "exact historical Orca cost basis without deposit history"]
+}
