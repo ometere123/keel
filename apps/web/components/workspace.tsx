@@ -165,7 +165,7 @@ export function Workspace() {
   }
 
 
-  const scrollTo = (id: string) => { router.push(routeOf[id] || '/overview'); window.scrollTo({ top: 0 }); };
+  const scrollTo = (id: string) => { router.push((routeOf[id] || '/overview') as never); window.scrollTo({ top: 0 }); };
 
   const activeSection = view;
   useEffect(() => {
@@ -189,6 +189,8 @@ export function Workspace() {
     { label: 'Simulate', detail: 'Paper policies', state: latestRun ? 'done' : decision ? 'now' : 'wait' },
     { label: 'Settle', detail: 'Wallet-signed, gated', state: 'lock' },
   ];
+
+  if (pathname === '/') return null;
 
   return (
     <div className="app">
