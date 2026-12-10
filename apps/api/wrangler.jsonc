@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "keel-capital-api",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    "ENABLE_PAPER": "true",
+    "ENABLE_LIVE_SPOT": "false",
+    "ENABLE_LIVE_LP": "false",
+    "ENABLE_LIVE_PERPS": "false"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "keel-capital-db", "database_id": "36cee5a2-c8e2-4ce7-804f-f3a0b5ada9dc", "migrations_dir": "../../migrations" }
+  ]
+}

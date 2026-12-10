@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+dist-worker/
+.wrangler/
+.env*
+!.env.example
+runtime/
+coverage/
+playwright-report/
+test-results/
+*.log
+*.key
+*.pem
+*.wallet
+*.jsonl

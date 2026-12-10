@@ -1,0 +1,52 @@
+{
+  "name": "keel-capital-decision-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "next dev apps/web",
+    "build": "next build apps/web",
+    "build:vercel": "next build apps/web",
+    "start": "next start apps/web",
+    "lint": "next lint apps/web",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:finance": "vitest run packages/engine/test",
+    "test:isolation": "node scripts/check-isolation.mjs",
+    "test:e2e": "node scripts/smoke-local.mjs",
+    "smoke:production": "node scripts/smoke-production.mjs",
+    "smoke:worker": "node scripts/smoke-worker.mjs",
+    "build:worker": "wrangler deploy --config apps/api/wrangler.jsonc --dry-run --outdir=dist-worker",
+    "dev:worker": "wrangler dev apps/api/worker.ts --local --persist-to=.wrangler",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@orca-so/whirlpools-sdk": "^0.22.0",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/web3.js": "^1.98.4",
+    "bn.js": "^5.2.1",
+    "next": "^14.2.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "undici": "^6.21.2"
+  },
+  "devDependencies": {
+    "@types/bn.js": "^5.2.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^14.2.35",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "wrangler": "^3.99.0"
+  }
+}
