@@ -15,9 +15,12 @@ for (const path of ['/v1/health', '/v1/markets', '/v1/quotes?amount=10000000']) 
 }
 
 if (process.env.WORKER_SMOKE_WRITE === 'true') {
+  const session = await fetch(`${base.replace(/\/$/, '')}/v1/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'smoke-paper-workspace' }) });
+  if (session.status !== 201) throw new Error(`/v1/session returned ${session.status}`);
+  const sessionBody = await session.json();
   const response = await fetch(`${base.replace(/\/$/, '')}/v1/experiments`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionBody.token}` },
     body: JSON.stringify({ id: `smoke-${Date.now()}`, payload: JSON.stringify({ mode: 'paper', source: 'smoke-worker' }) }),
   });
   if (response.status !== 201) throw new Error(`/v1/experiments returned ${response.status}`);

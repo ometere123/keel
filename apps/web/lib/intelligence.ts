@@ -11,6 +11,7 @@ const onchainBase = () => process.env.COINGECKO_ONCHAIN_BASE_URL || (cgPro() ? '
 const restBase = () => process.env.COINGECKO_BASE_URL || (cgPro() ? 'https://pro-api.coingecko.com/api/v3' : 'https://api.coingecko.com/api/v3');
 
 async function jsonFetch(url: string, headers: HeadersInit = {}) {
+  if (process.env.KEEL_ABLATION === 'coingecko') throw new Error('CoinGecko dependency ablated for server-side resilience test');
   const response = await upstreamFetch(url, { headers: { accept: 'application/json', 'user-agent': 'KEEL-Capital-Decision-Lab/0.2', ...headers }, cache: 'no-store' });
   const body = await response.json().catch(() => ({})) as JsonRecord;
   if (!response.ok) throw new Error(`${response.status} ${body?.status?.error_message || body?.errors?.[0]?.title || 'provider request failed'}`);
@@ -39,6 +40,8 @@ export type PoolObservation = {
   name: string;
   baseSymbol: string | null;
   quoteSymbol: string | null;
+  baseMint: string | null;
+  quoteMint: string | null;
   basePriceUsd: number | null;
   quotePriceUsd: number | null;
   reserveUsd: number | null;
@@ -58,11 +61,16 @@ function numberOrNull(value: unknown) {
 export function normalisePool(row: JsonRecord): PoolObservation {
   const attrs = row?.attributes || {};
   const parts = String(attrs.name || '').split('/').map((x) => x.trim());
-  return { id: String(row?.id || attrs.address || ''), address: String(attrs.address || String(row?.id || '').split('_').slice(1).join('_')), name: String(attrs.name || attrs.pool_name || 'Unknown pool'), baseSymbol: attrs.base_token_symbol || parts[0] || null, quoteSymbol: attrs.quote_token_symbol || parts[1] || null, basePriceUsd: numberOrNull(attrs.base_token_price_usd), quotePriceUsd: numberOrNull(attrs.quote_token_price_usd), reserveUsd: numberOrNull(attrs.reserve_in_usd ?? attrs.reserve_usd), volumeUsd24h: numberOrNull(attrs.volume_usd?.h24 ?? attrs.volume_usd_24h), feePercent: numberOrNull(attrs.pool_fee_percentage), priceChange24h: numberOrNull(attrs.price_change_percentage?.h24), transactions24h: attrs.transactions?.h24 ? { buys: Number(attrs.transactions.h24.buys || 0), sells: Number(attrs.transactions.h24.sells || 0) } : null, createdAt: attrs.pool_created_at || null, source: 'CoinGecko Onchain / GeckoTerminal' };
+  return { id: String(row?.id || attrs.address || ''), address: String(attrs.address || String(row?.id || '').split('_').slice(1).join('_')), name: String(attrs.name || attrs.pool_name || 'Unknown pool'), baseSymbol: attrs.base_token_symbol || parts[0] || null, quoteSymbol: attrs.quote_token_symbol || parts[1] || null, baseMint: attrs.base_token_address || attrs.base_token_id || null, quoteMint: attrs.quote_token_address || attrs.quote_token_id || null, basePriceUsd: numberOrNull(attrs.base_token_price_usd), quotePriceUsd: numberOrNull(attrs.quote_token_price_usd), reserveUsd: numberOrNull(attrs.reserve_in_usd ?? attrs.reserve_usd), volumeUsd24h: numberOrNull(attrs.volume_usd?.h24 ?? attrs.volume_usd_24h), feePercent: numberOrNull(attrs.pool_fee_percentage), priceChange24h: numberOrNull(attrs.price_change_percentage?.h24), transactions24h: attrs.transactions?.h24 ? { buys: Number(attrs.transactions.h24.buys || 0), sells: Number(attrs.transactions.h24.sells || 0) } : null, createdAt: attrs.pool_created_at || null, source: 'CoinGecko Onchain / GeckoTerminal' };
 }
 
 export async function fetchPoolDiscovery(kind: 'pools' | 'trending_pools' | 'new_pools' = 'pools', page = 1) {
   const body = await jsonFetch(`${onchainBase()}/networks/solana/${kind}?page=${page}`, cgHeaders());
+  return (Array.isArray(body.data) ? body.data : []).map(normalisePool).filter((pool) => pool.address);
+}
+
+export async function fetchTokenPools(mint: string, page = 1) {
+  const body = await jsonFetch(`${onchainBase()}/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=${page}`, cgHeaders());
   return (Array.isArray(body.data) ? body.data : []).map(normalisePool).filter((pool) => pool.address);
 }
 

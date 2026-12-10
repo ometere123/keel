@@ -10,7 +10,9 @@ The Capital Decision Lab is the primary workflow. Every alternative reads the sa
 
 The decision endpoint does not contain a portfolio fixture. It requires explicit paper capital, LP capital and quote notional, then derives the comparison from current CoinGecko prices, CoinGecko Onchain pool discovery/reserves/volume/transactions, selected-pool OHLCV and liquidity events, a Jupiter Swap V2 quote, and a held-out CoinGecko proxy-hedge analysis. Supplying a public wallet address additionally activates the Orca Whirlpools SDK position, range, raw liquidity, principal, fee and reward read path.
 
-The deployed paper experiment records three forward observations—immediate, scheduled and liquidity-aware—with separate Jupiter-derived costs and an explicit no-trade state when the observed pool reserve cannot support the paper notional.
+The deployed paper experiment records one timestamped observation stream for three independent policies—immediate, scheduled and liquidity-aware. A quote is not a fill: inventory, raw quantities, completion and cost status remain separate, and the scheduled policy cannot claim execution without a later observation.
+
+The frontend is a native App Router application. `/` is the product introduction; `/overview`, `/markets`, `/positions`, `/decision-lab`, `/execution`, `/risk`, `/activity` and `/settings` are deep-linkable workspace pages with shared wallet, session and portfolio context. No hash route is used.
 
 ## Run locally
 
@@ -26,6 +28,7 @@ Optional server-only variables enable live read-only observations:
 - `JUPITER_API_KEY` for Swap V2 quote-only observations.
 - `HELIUS_API_KEY` or `MAINNET_RPC_URL` for public Solana account reads.
 - `NEXT_PUBLIC_PRIVY_APP_ID` / `PRIVY_APP_ID` for the user-owned Privy wallet gate. External Wallet Standard exploration works without it.
+- The Worker issues an opaque, hashed workspace session for private paper persistence. When `PRIVY_APP_ID` is configured, the session advertises the Privy-ready gate; live execution still requires independently validated identity, eligibility, funding, simulation, user signature and reconciliation.
 
 Secrets never belong in the browser, repository, D1 rows or screenshots. Paper mode is enabled by default. `ENABLE_LIVE_*` and `ALLOW_MAINNET_SEND` remain false until the documented identity, eligibility, simulation, message-review and reconciliation gates are independently passed.
 
@@ -38,12 +41,23 @@ npm test
 npm run test:isolation
 npm run build
 npm run build:worker
+npm run test:browser # with a local Next server running on :3000
 
 # deployed Worker smoke (read-only; optional D1 write with WORKER_SMOKE_WRITE=true)
 WORKER_URL=https://keel-capital-api.delealufejoel.workers.dev npm run smoke:worker
 ```
 
-The test suite covers raw-unit valuation, LP principal/fee/reward separation, perpetual collateral/equity, conservation, unique component IDs, quote-backed paper runs, unified alternatives, held-out hedge fitting and margin/liquidation stress. Worker builds are dry runs. No CI test broadcasts to mainnet.
+The test suite covers raw-unit valuation, LP principal/fee/reward separation, perpetual collateral/equity, conservation, unique component IDs, quote-backed paper runs, percentage-unit execution costs, objective-sensitive unified alternatives, held-out hedge fitting, margin/liquidation stress and a genuine server-side CoinGecko dependency ablation. Worker builds are dry runs. No CI test broadcasts to mainnet.
+
+## How the track integrations are used
+
+- **CoinGecko is indispensable:** mint-keyed Solana pool discovery, reserves, 24-hour volume, transactions, fee fields, selected-pool OHLCV, trades, liquidity events, current market marks and historical token series feed the Markets, Positions, Decision Lab and Risk routes. `KEEL_ABLATION=coingecko` fails the server-side observation path so the dependency cannot be hidden behind a frontend toggle. CoinGecko attribution is shown in the product.
+- **Solana is meaningful:** Helius RPC reads public balances and Orca Whirlpool position NFTs, pool/mint identities, ranges, raw underlying quantities, protocol fee/reward quotes and slot-tagged state. Jupiter Swap V2 supplies size-specific quote evidence. Surfpool/LiteSVM evidence remains local protocol-test evidence and is never represented as mainnet settlement.
+- **Paper execution is complete:** every receipt persists observation timestamps, raw quote amounts, pool state, policy inventory, costs, completion, assumptions, rejection reasons and calculation version. D1 receipts are workspace-scoped and idempotent.
+
+## Judge path
+
+See [docs/DEMO.md](docs/DEMO.md) for the three-minute walkthrough, reproducible commands, screenshots and transparent limitations. The current source was extended on the existing project baseline; no unrelated repositories or credentials are included.
 
 ## Deploy
 

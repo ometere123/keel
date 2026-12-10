@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { fetchPoolActivity, fetchPoolDiscovery, fetchPoolOhlcv, fetchSimplePrices, choosePool, type PoolObservation } from '../../../lib/intelligence';
+import { fetchPoolActivity, fetchPoolDiscovery, fetchPoolOhlcv, fetchSimplePrices, fetchTokenPools, choosePool, SOL_MINT, USDC_MINT, type PoolObservation } from '../../../lib/intelligence';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,14 +18,17 @@ export async function GET(request: Request) {
     let selectedPool: PoolObservation | null = null;
     let selectedPoolOhlcv: Awaited<ReturnType<typeof fetchPoolOhlcv>> = [];
     let selectedPoolActivity: Awaited<ReturnType<typeof fetchPoolActivity>> | null = null;
+    let mintKeyedPools: Record<string, PoolObservation[]> = {};
     if (includePools) {
       pools = await fetchPoolDiscovery('pools');
       selectedPool = choosePool(pools, url.searchParams.get('pool'));
       if (selectedPool && includeHistory) {
         [selectedPoolOhlcv, selectedPoolActivity] = await Promise.all([fetchPoolOhlcv(selectedPool.address, 90).catch(() => []), fetchPoolActivity(selectedPool.address).catch(() => null)]);
       }
+      const mintResults = await Promise.all([SOL_MINT, USDC_MINT].map(async (mint) => [mint, await fetchTokenPools(mint).catch(() => [])] as const));
+      mintKeyedPools = Object.fromEntries(mintResults);
     }
-    return NextResponse.json({ source: 'CoinGecko', mode: 'live', observedAt, receivedAt: new Date().toISOString(), network: 'solana', assets, attribution: 'Market observations provided by CoinGecko', freshnessSeconds: 0, coverage: { endpoint: 'simple/price + Onchain/GeckoTerminal', ids, poolDiscovery: includePools, historicalOhlcv: includeHistory, liquidityEvents: Boolean(selectedPoolActivity?.availability.liquidityEvents) }, pools: pools.slice(0, 12), selectedPool, selectedPoolOhlcv, selectedPoolActivity, validity: 'observations only; no execution implied' });
+    return NextResponse.json({ source: 'CoinGecko', mode: 'live', observedAt, receivedAt: new Date().toISOString(), network: 'solana', assets, attribution: 'Market observations provided by CoinGecko', freshnessSeconds: 0, coverage: { endpoint: 'simple/price + Onchain/GeckoTerminal', ids, poolDiscovery: includePools, mintKeyedDiscovery: Object.keys(mintKeyedPools).length > 0, historicalOhlcv: includeHistory, liquidityEvents: Boolean(selectedPoolActivity?.availability.liquidityEvents) }, pools: pools.slice(0, 12), mintKeyedPools, selectedPool, selectedPoolOhlcv, selectedPoolActivity, validity: 'observations only; no execution implied' });
   } catch (error) {
     return NextResponse.json({ source: 'CoinGecko', mode: 'degraded', observedAt, receivedAt: new Date().toISOString(), network: 'solana', assets: [], pools: [], selectedPool: null, selectedPoolOhlcv: [], error: 'CoinGecko observation unavailable; decisions requiring a fresh market mark are paused.', errorDetail: process.env.NODE_ENV === 'development' ? String(error) : undefined }, { status: 200 });
   }

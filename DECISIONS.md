@@ -8,6 +8,10 @@
 - Phoenix Rise is exposed as a local-test risk gate only. The feasibility evidence did not prove venue funding, liquidation or mainnet market parity.
 - Cloudflare Worker + D1 owns small API policy, observation metadata, idempotency and activity persistence. Heavy protocol SDK work remains in a client/Node runtime until bundle compatibility is proven.
 - Vercel hosts the Next.js application. Railway is not needed because no infrastructure blocker is currently demonstrated.
+- The App Router landing page is intentionally separate from the workspace so a judge can understand the product without loading a full dashboard; the workspace provider is scoped to the functional route group and persists wallet/session state in the browser.
+- A quote observation cannot create a fill. Forward policies share the same timestamped observation stream and each carries its own raw inventory, cost status, completion and rejection reason. Scheduled execution requires a later recorded observation.
+- Avoided downside is modeled risk reduction, never expected or realized return. Hedge candidates are selected on validation only; untouched test results are reported after selection.
+- Missing Orca fee/reward data is unknown, not zero. Mint identity, raw quantities, slot and cost-basis availability are shown with the position.
 
 ## Live execution gate
 
