@@ -28,8 +28,8 @@ Updated 2026-12-10.
 - The deployed Worker reports live CoinGecko assets, 12 discovered pools, 90 OHLCV rows and quote-only gates; the liquidity-events endpoint is surfaced as unavailable when the provider does not publish events for the selected pool.
 - The local decision smoke returns `mode: live-intelligence`, a selected historical hedge, 12 liquidation scenarios and an explicit pool-fee data gate when fee percentages are absent.
 - The current Chart design is preserved for the workspace, and `/` is a dedicated product introduction rather than a redirect. Production browser smoke passed direct loads and navigation for `/`, all eight workspace routes, desktop (1440px), tablet (1024px) and mobile (390px), with no horizontal overflow; refreshed evidence is in `docs/screenshots/`.
-- Final source is pushed to `main` at `63ea267e54ca01322a4827dcdcc105874572d85c`.
-- Final Vercel deployment `dpl_5nY8ksi3JmW6MZzFDYagDWMaWfEe` is `READY`, aliases `https://keel-capital-decision-lab.vercel.app`, and is tied to commit `63ea267e54ca01322a4827dcdcc105874572d85c`.
+- Final runtime source is pushed to `main` at `599f5559e434c156180886fc0c8b6ef0d5863040`.
+- Final Vercel deployment `dpl_21K2NPvbVzprwkFZY9cb4X6CjtHX` is `READY`, aliases `https://keel-capital-decision-lab.vercel.app`, and is tied to commit `599f5559e434c156180886fc0c8b6ef0d5863040`.
 - Final Worker deployment version is `9fed674f6e4740eea673292097d0dfce` (script tag `7551beae5bee448aaff6bb80cb8e05c3`) at `https://keel-capital-api.delealufejoel.workers.dev`; health confirms paper mode and all mainnet-send gates off.
 - Final Worker lifecycle smoke receipt `receipt_smoke-forward-1796928027243` proved CoinGecko-backed two-observation TEMPO persistence, three independent policy outcomes, unknown execution costs and `replayMatches: true`.
 
