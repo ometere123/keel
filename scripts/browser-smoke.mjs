@@ -22,15 +22,20 @@ async function visit(path, label) {
   console.log(`BROWSER PASS ${path} — ${title.trim()}`);
 }
 
+const routes = ['/overview', '/markets', '/positions', '/decision-lab', '/execution', '/risk', '/activity', '/settings'];
 await page.setViewportSize({ width: 1440, height: 1000 });
 await visit('/', 'keel-desktop');
-for (const id of ['markets', 'positions', 'lab', 'execution', 'risk', 'activity']) {
-  if (!(await page.locator(`#${id}`).count())) throw new Error(`section #${id} missing`);
-}
-await visit('/decision-lab'); // legacy route redirects to the lab section
-if (!page.url().endsWith('/#lab')) throw new Error('legacy route did not redirect to the lab section');
+await visit('/markets');
+await page.locator('.nav-links button', { hasText: 'Decision Lab' }).click();
+await page.waitForTimeout(900);
+if (!page.url().endsWith('/decision-lab')) throw new Error('client navigation did not reach decision lab');
+await page.goBack();
+await page.waitForTimeout(700);
+if (!page.url().endsWith('/markets')) throw new Error('back navigation did not restore markets');
 await page.setViewportSize({ width: 1024, height: 900 });
-await visit('/', 'keel-tablet');
+await visit('/decision-lab', 'keel-tablet');
 await page.setViewportSize({ width: 390, height: 844 });
 await visit('/', 'keel-mobile');
+await visit('/execution');
+for (const route of routes) await visit(route);
 await browser.close();

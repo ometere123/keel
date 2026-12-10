@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 
 type Asset = { id: string; symbol: string; name: string; priceUsd: number | null; change24h: number | null };
 type Market = { source: string; mode: string; observedAt: string; assets: Asset[]; error?: string; attribution?: string; selectedPool?: { address: string; name: string; reserveUsd: number | null; volumeUsd24h: number | null; feePercent: number | null } | null };
@@ -19,8 +20,10 @@ const fallbackMarket: Market = {
   ],
 };
 
+const routeOf: Record<string, string> = { overview: '/overview', markets: '/markets', positions: '/positions', lab: '/decision-lab', execution: '/execution', risk: '/risk', activity: '/activity', settings: '/settings' };
+
 const navItems = [
-  ['overview', 'Overview'], ['markets', 'Markets'], ['positions', 'Positions'], ['lab', 'Decision Lab'], ['execution', 'Execution'], ['risk', 'Risk'], ['activity', 'Activity'],
+  ['overview', 'Overview'], ['markets', 'Markets'], ['positions', 'Positions'], ['lab', 'Decision Lab'], ['execution', 'Execution'], ['risk', 'Risk'], ['activity', 'Activity'], ['settings', 'Settings'],
 ];
 
 const backendUrl = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
@@ -36,7 +39,11 @@ function timeLabel(iso: string | undefined) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function Home() {
+export function Workspace() {
+  const router = useRouter();
+  const pathname = usePathname() || '/overview';
+  const view = (pathname.split('/')[1] || 'overview') === 'decision-lab' ? 'lab' : (pathname.split('/')[1] || 'overview');
+  const show = (id: string) => view === id;
   const [market, setMarket] = useState<Market>(fallbackMarket);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [address, setAddress] = useState('');
@@ -158,17 +165,15 @@ export default function Home() {
   }
 
 
-  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scrollTo = (id: string) => { router.push(routeOf[id] || '/overview'); window.scrollTo({ top: 0 }); };
 
-  const [activeSection, setActiveSection] = useState('overview');
+  const activeSection = view;
   useEffect(() => {
     document.documentElement.classList.add('js');
     const revealer = new IntersectionObserver((entries) => entries.forEach((entry) => { if (entry.isIntersecting) { entry.target.classList.add('in'); revealer.unobserve(entry.target); } }), { threshold: 0.06, rootMargin: '0px 0px -5% 0px' });
     document.querySelectorAll('.reveal').forEach((node) => revealer.observe(node));
-    const spy = new IntersectionObserver((entries) => entries.forEach((entry) => { if (entry.isIntersecting) setActiveSection(entry.target.id); }), { rootMargin: '-30% 0px -60% 0px' });
-    navItems.forEach(([id]) => { const node = document.getElementById(id); if (node) spy.observe(node); });
-    return () => { revealer.disconnect(); spy.disconnect(); };
-  }, []);
+    return () => { revealer.disconnect(); };
+  }, [view]);
 
   const isLive = market.mode === 'live';
   const equity = decision?.inputs?.startingEquityUsd;
@@ -221,6 +226,7 @@ export default function Home() {
           </div>
         )}
 
+        {show('overview') && (<>
         {/* ───────── HERO ───────── */}
         <section className="hero" id="overview">
           <Contours />
@@ -253,7 +259,9 @@ export default function Home() {
             </aside>
           </div>
         </section>
+        </>)}
 
+        {show('overview') && (<>
         {/* ───────── BEARINGS ───────── */}
         <section className="bearings reveal">
           <div className="bearings-top">
@@ -277,7 +285,9 @@ export default function Home() {
           <div><span>Free cash</span><b>{formatUsd(residual)}</b><small>Derived from decision ticket</small></div>
           <div><span>Quote cost</span><b>{formatUsd(decision?.inputs?.executionCostUsd)}</b><small>Jupiter observation · impact + route fees</small></div>
         </section>
+        </>)}
 
+        {show('markets') && (<>
         {/* ───────── MARKETS ───────── */}
         <section className="block reveal" id="markets">
           <SectionHead title="Find where capital has an edge." kicker="Market intelligence" aside={<span className="source"><i>CG</i><span><b>CoinGecko</b><small>primary intelligence layer</small></span></span>} />
@@ -312,7 +322,9 @@ export default function Home() {
             </article>
           </div>
         </section>
+        </>)}
 
+        {show('positions') && (<>
         {/* ───────── POSITIONS ───────── */}
         <section className="block reveal" id="positions">
           <SectionHead title="Is this LP still earning its place?" kicker="MOLT · Liquidity position" aside={<span className="tag line">Orca Whirlpools · accounting gated</span>} />
@@ -348,7 +360,9 @@ export default function Home() {
             </article>
           </div>
         </section>
+        </>)}
 
+        {show('lab') && (<>
         {/* ───────── LAB ───────── */}
         <section className="lab reveal" id="lab">
           <Contours subtle />
@@ -416,7 +430,9 @@ export default function Home() {
             </div>
           </div>
         </section>
+        </>)}
 
+        {show('execution') && (<>
         {/* ───────── EXECUTION ───────── */}
         <section className="block reveal" id="execution">
           <SectionHead title="Measure the move before making it." kicker="TEMPO · Execution intelligence" aside={<span className="tag line ok">Paper execution · persistent</span>} />
@@ -431,7 +447,7 @@ export default function Home() {
               <dl className="stat-row three">
                 <div><dt>Input observation</dt><dd>{quote?.inputAmountRaw ? `${(Number(quote.inputAmountRaw) / 1e9).toFixed(6)} SOL` : '—'}</dd><small>Jupiter V2 request</small></div>
                 <div><dt>Output observation</dt><dd>{quote?.outAmountRaw ? `${(Number(quote.outAmountRaw) / 1e6).toFixed(2)} USDC` : '—'}</dd><small>Jupiter V2 quote</small></div>
-                <div><dt>Price impact</dt><dd>{quote?.priceImpactPct ? `${quote.priceImpactPct}%` : '—'}</dd><small>quote-level only</small></div>
+                <div><dt>Price impact</dt><dd>{quote?.priceImpactPct != null && quote.priceImpactPct !== '' && Number.isFinite(Number(quote.priceImpactPct)) ? `${Number(quote.priceImpactPct).toFixed(4)}%` : '—'}</dd><small>quote-level only</small></div>
               </dl>
               <div className="run">
                 <label className="field"><span>Paper notional</span><div className="money"><i>$</i><input type="number" min="1" value={paperAmount} onChange={(event) => setPaperAmount(Number(event.target.value))} /></div></label>
@@ -459,7 +475,9 @@ export default function Home() {
             </article>
           </div>
         </section>
+        </>)}
 
+        {show('risk') && (<>
         {/* ───────── RISK ───────── */}
         <section className="block reveal" id="risk">
           <SectionHead title="Know what remains exposed." kicker="LEEWARD · Portfolio risk" aside={<span className="tag line warn">Phoenix · local test gate</span>} />
@@ -499,7 +517,9 @@ export default function Home() {
             </article>
           </div>
         </section>
+        </>)}
 
+        {show('activity') && (<>
         {/* ───────── ACTIVITY ───────── */}
         <section className="block reveal" id="activity">
           <SectionHead title="Everything leaves a trail." kicker="Accountability" aside={<button className="link" onClick={() => setNotice('Activity is private to this browser workspace until the Worker/D1 URL is configured.')}>Workspace privacy <Icon name="arrow-up-right" size={14} /></button>} />
@@ -520,7 +540,10 @@ export default function Home() {
             </div>
           </div>
         </section>
+        </>)}
 
+        {(show('settings') || show('positions')) && (<>
+        {show('settings') && <section className="block" id="settings"><SectionHead title="Identity and data boundaries." kicker="Settings" aside={<span className="tag line">Review-only wallet · no backend signing</span>} /></section>}
         {/* ───────── EXPLORER ───────── */}
         <section className="explorer reveal">
           <div><h3>Inspect Solana state without signing in.</h3><p>Helius reads balances and slots. Public data never implies authority to trade.</p></div>
@@ -533,6 +556,7 @@ export default function Home() {
             {portfolio && <small className={portfolio.status === 'ok' ? 'result ok' : 'result warn'}>{portfolio.status === 'ok' ? `${portfolio.sol?.toFixed(4)} SOL · slot ${portfolio.slot} · ${portfolio.tokens?.length || 0} token accounts` : portfolio.message}</small>}
           </div>
         </section>
+        </>)}
 
         <footer className="foot">
           <div className="logo"><Mark /><span>Keel</span></div>
@@ -602,6 +626,7 @@ const ICONS: Record<string, string> = {
   alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   sparkles: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zM19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16z',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 };
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
