@@ -20,7 +20,8 @@ Updated 2026-12-10.
 - The engine suite passes 9 tests, including held-out hedge fitting and liquidation stress.
 - The deployed Worker reports live CoinGecko assets, 12 discovered pools, 90 OHLCV rows and quote-only gates; the liquidity-events endpoint is surfaced as unavailable when the provider does not publish events for the selected pool.
 - The local decision smoke returns `mode: live-intelligence`, a selected historical hedge, 12 liquidation scenarios and an explicit pool-fee data gate when fee percentages are absent.
-- The final Next build and production deploy remain release blockers until the refreshed UI stylesheet is present and the application is rebuilt.
+- The refreshed indigo/violet/cyan UI stylesheet is present, the final Next build is green, and the production Vercel alias is serving the refreshed experience.
+- Production decision smoke returns live-intelligence mode with an explicit pool-fee gate, selected historical hedge and 12 liquidation scenarios; production paper smoke returns all three forward policies.
 
 ## Not silently claimed
 
