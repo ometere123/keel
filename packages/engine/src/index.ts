@@ -12,18 +12,22 @@ export type TokenLot = {
 
 export type DecisionInputs = {
   startingEquityUsdE12: string;
-  migrationCostUsdE12: string;
-  dailyFeeDeltaUsdE12: string;
-  hedgeCostUsdE12: string;
-  hedgeDownsideOffsetUsdE12: string;
+  migrationCostUsdE12: string | null;
+  dailyFeeDeltaUsdE12: string | null;
+  hedgeCostUsdE12: string | null;
+  hedgeDownsideOffsetUsdE12: string | null;
   horizonDays: number;
   objective?: 'risk-adjusted-capital' | 'fee-income' | 'liquidity-release' | 'risk-reduction';
-  stayCostUsdE12?: string;
-  withdrawCostUsdE12?: string;
-  reduceCostUsdE12?: string;
-  riskByAlternativeUsdE12?: Record<string, string>;
-  riskReductionByAlternativeUsdE12?: Record<string, string>;
-  expectedBenefitByAlternativeUsdE12?: Record<string, string>;
+  stayCostUsdE12?: string | null;
+  withdrawCostUsdE12?: string | null;
+  reduceCostUsdE12?: string | null;
+  riskByAlternativeUsdE12?: Record<string, string | null>;
+  riskReductionByAlternativeUsdE12?: Record<string, string | null>;
+  liquidityReleaseByAlternativeUsdE12?: Record<string, string | null>;
+  expectedBenefitByAlternativeUsdE12?: Record<string, string | null>;
+  costByAlternativeUsdE12?: Record<string, string | null>;
+  costStatusByAlternative?: Record<string, 'observed' | 'modeled' | 'zero' | 'unknown'>;
+  benefitStatusByAlternative?: Record<string, 'observed' | 'modeled' | 'zero' | 'unknown'>;
 };
 
 export type ObservedPool = {
@@ -52,12 +56,9 @@ export function tokenValueUsdE12(rawUnits: string | bigint, decimals: number, pr
 }
 
 export function valueTokenLots(lots: TokenLot[], pricesByMint: Record<string, string | number> | Map<string, string | number>): bigint {
-  return lots.reduce((sum, lot) => {
-    const price = pricesByMint instanceof Map ? pricesByMint.get(lot.mint) : pricesByMint[lot.mint];
-    if (price === undefined) throw new Error(`missing price for ${lot.mint}`);
-    const raw = BigInt(lot.principalRaw) + BigInt(lot.uncollectedFeeRaw ?? '0') + BigInt(lot.unclaimedRewardRaw ?? '0');
-    return sum + tokenValueUsdE12(raw, lot.decimals, price);
-  }, 0n);
+  const detailed = valueTokenLotsDetailed(lots, pricesByMint);
+  if (detailed.unknownComponents.length) throw new Error(`unknown fee or reward quantity for ${detailed.unknownComponents.map((item) => `${item.mint}:${item.component}`).join(',')}`);
+  return BigInt(detailed.valueUsdE12);
 }
 
 export function valueTokenLotsDetailed(lots: TokenLot[], pricesByMint: Record<string, string | number> | Map<string, string | number>) {
@@ -152,14 +153,15 @@ export function compareLpWithHold(input: {
   currentPosition: TokenLot[];
   collectedFees: Array<{ mint: string; decimals: number; raw: string }>;
   pricesByMint: Record<string, string | number>;
-  networkCostsUsdE12?: string;
+  networkCostsUsdE12?: string | null;
 }) {
   const hold = valueTokenLotsDetailed(input.initialDeposits.map((x) => ({ ...x, principalRaw: x.raw, feeStatus: 'zero' as const, rewardStatus: 'zero' as const })), input.pricesByMint);
   const current = valueTokenLotsDetailed(input.currentPosition, input.pricesByMint);
   const fees = valueTokenLotsDetailed(input.collectedFees.map((x) => ({ ...x, principalRaw: x.raw, feeStatus: 'zero' as const, rewardStatus: 'zero' as const })), input.pricesByMint);
-  const network = BigInt(input.networkCostsUsdE12 ?? '0');
   const holdValue = BigInt(hold.valueUsdE12); const currentValue = BigInt(current.valueUsdE12); const feesValue = BigInt(fees.valueUsdE12);
-  return { holdValueUsdE12: hold.valueUsdE12, currentLpUsdE12: current.valueUsdE12, alreadyCollectedFeesUsdE12: fees.valueUsdE12, lpVsHoldGrossUsdE12: (currentValue + feesValue - holdValue).toString(), networkCostsUsdE12: network.toString(), lpVsHoldAfterNetworkCostsUsdE12: (currentValue + feesValue - holdValue - network).toString(), unknownComponents: [...current.unknownComponents, ...fees.unknownComponents], status: current.unknownComponents.length ? 'partial-unknown-fees-or-rewards' : 'complete' };
+  const gross = currentValue + feesValue - holdValue;
+  const network = input.networkCostsUsdE12 === null || input.networkCostsUsdE12 === undefined ? null : BigInt(input.networkCostsUsdE12);
+  return { holdValueUsdE12: hold.valueUsdE12, currentLpUsdE12: current.valueUsdE12, alreadyCollectedFeesUsdE12: fees.valueUsdE12, lpVsHoldGrossUsdE12: gross.toString(), networkCostsUsdE12: network?.toString() || null, lpVsHoldAfterNetworkCostsUsdE12: network === null ? null : (gross - network).toString(), unknownComponents: [...current.unknownComponents, ...fees.unknownComponents], status: current.unknownComponents.length || fees.unknownComponents.length ? 'partial-unknown-fees-or-rewards' : network === null ? 'partial-unknown-network-cost' : 'complete' };
 }
 
 export function poolFeeCapacityUsdE12(pool: ObservedPool) {
@@ -172,6 +174,11 @@ export function executionCostUsdE12(input: { notionalUsd: number; priceImpactPct
   const route = Math.max(0, Number(input.routeFeeUsd ?? 0));
   const network = Math.max(0, Number(input.networkFeeUsd ?? 0));
   return decimalToScaled(impact + route + network);
+}
+
+export function executionCostDetailedUsdE12(input: { notionalUsd: number; priceImpactPct?: number | null; routeFeeUsd?: number | null; networkFeeUsd?: number | null }) {
+  if (input.priceImpactPct === null || input.priceImpactPct === undefined || input.routeFeeUsd === null || input.routeFeeUsd === undefined || input.networkFeeUsd === null || input.networkFeeUsd === undefined) return { costUsdE12: null, status: 'unknown' as const, components: { priceImpactUsd: input.priceImpactPct === null || input.priceImpactPct === undefined ? null : Math.max(0, input.priceImpactPct) / 100 * Math.max(0, input.notionalUsd), routeFeeUsd: input.routeFeeUsd ?? null, networkFeeUsd: input.networkFeeUsd ?? null } };
+  return { costUsdE12: executionCostUsdE12(input).toString(), status: 'observed' as const, components: { priceImpactUsd: Math.max(0, input.priceImpactPct) / 100 * Math.max(0, input.notionalUsd), routeFeeUsd: input.routeFeeUsd, networkFeeUsd: input.networkFeeUsd } };
 }
 
 type HedgeRow = { timestamp: number; assetUsd: number; proxyUsd: number };
@@ -280,39 +287,48 @@ export function hedgeLiquidationStress(input: {
 
 export function evaluateDecision(inputs: DecisionInputs) {
   const start = BigInt(inputs.startingEquityUsdE12);
-  const migration = BigInt(inputs.migrationCostUsdE12);
-  const feeDelta = BigInt(inputs.dailyFeeDeltaUsdE12) * BigInt(inputs.horizonDays);
-  const hedge = BigInt(inputs.hedgeCostUsdE12);
-  const offset = BigInt(inputs.hedgeDownsideOffsetUsdE12);
-  const riskFor = (id: string) => BigInt(inputs.riskByAlternativeUsdE12?.[id] ?? '0');
-  const riskReductionFor = (id: string) => BigInt(inputs.riskReductionByAlternativeUsdE12?.[id] ?? ((id === 'stay-hedge' || id === 'migrate-hedge') ? offset.toString() : '0'));
-  const benefitFor = (id: string, fallback: bigint) => BigInt(inputs.expectedBenefitByAlternativeUsdE12?.[id] ?? fallback.toString());
+  const optional = (value: string | null | undefined) => value === null || value === undefined ? null : BigInt(value);
+  const addOptional = (left: bigint | null, right: bigint | null) => left === null || right === null ? null : left + right;
+  const migration = optional(inputs.migrationCostUsdE12);
+  const feeDelta = inputs.dailyFeeDeltaUsdE12 === null ? null : BigInt(inputs.dailyFeeDeltaUsdE12) * BigInt(inputs.horizonDays);
+  const hedge = optional(inputs.hedgeCostUsdE12);
+  const offset = optional(inputs.hedgeDownsideOffsetUsdE12);
+  const riskFor = (id: string) => inputs.riskByAlternativeUsdE12 && Object.prototype.hasOwnProperty.call(inputs.riskByAlternativeUsdE12, id) ? optional(inputs.riskByAlternativeUsdE12[id]) : null;
+  const riskReductionFor = (id: string) => inputs.riskReductionByAlternativeUsdE12 && Object.prototype.hasOwnProperty.call(inputs.riskReductionByAlternativeUsdE12, id) ? optional(inputs.riskReductionByAlternativeUsdE12[id]) : ((id === 'stay-hedge' || id === 'migrate-hedge') && offset !== null ? offset : null);
+  const benefitFor = (id: string, fallback: bigint | null) => inputs.expectedBenefitByAlternativeUsdE12 && Object.prototype.hasOwnProperty.call(inputs.expectedBenefitByAlternativeUsdE12, id) ? optional(inputs.expectedBenefitByAlternativeUsdE12[id]) : fallback;
+  const costFor = (id: string, fallback: bigint | null) => inputs.costByAlternativeUsdE12 && Object.prototype.hasOwnProperty.call(inputs.costByAlternativeUsdE12, id) ? optional(inputs.costByAlternativeUsdE12[id]) : fallback;
+  const costStatusFor = (id: string, value: bigint | null) => inputs.costStatusByAlternative?.[id] || (value === null ? 'unknown' : value === 0n ? 'zero' : 'observed');
+  const benefitStatusFor = (id: string, value: bigint | null) => inputs.benefitStatusByAlternative?.[id] || (value === null ? 'unknown' : value === 0n ? 'zero' : 'observed');
+  const liquidityReleaseFor = (id: string) => inputs.liquidityReleaseByAlternativeUsdE12 && Object.prototype.hasOwnProperty.call(inputs.liquidityReleaseByAlternativeUsdE12, id) ? optional(inputs.liquidityReleaseByAlternativeUsdE12[id]) : null;
   const objective = inputs.objective ?? 'risk-adjusted-capital';
   const alternatives = [
-    { id: 'stay', label: 'Stay in range', cost: BigInt(inputs.stayCostUsdE12 ?? '0'), benefit: benefitFor('stay', 0n), risk: riskFor('stay'), riskReduction: riskReductionFor('stay'), feasibility: 'observed' },
-    { id: 'withdraw', label: 'Withdraw to stablecoin', cost: BigInt(inputs.withdrawCostUsdE12 ?? '0'), benefit: benefitFor('withdraw', 0n), risk: riskFor('withdraw'), riskReduction: riskReductionFor('withdraw'), feasibility: 'paper-ready' },
-    { id: 'migrate', label: 'Migrate to candidate pool', cost: migration, benefit: benefitFor('migrate', feeDelta), risk: riskFor('migrate'), riskReduction: riskReductionFor('migrate'), feasibility: 'paper-ready' },
-    { id: 'reduce', label: 'Reduce spot exposure', cost: BigInt(inputs.reduceCostUsdE12 ?? '0'), benefit: benefitFor('reduce', 0n), risk: riskFor('reduce'), riskReduction: riskReductionFor('reduce'), feasibility: 'quote-backed' },
-    { id: 'stay-hedge', label: 'Stay + proxy hedge', cost: hedge, benefit: benefitFor('stay-hedge', 0n), risk: riskFor('stay-hedge'), riskReduction: riskReductionFor('stay-hedge'), feasibility: 'historical-sensitivity' },
-    { id: 'migrate-hedge', label: 'Migrate + proxy hedge', cost: migration + hedge, benefit: benefitFor('migrate-hedge', feeDelta), risk: riskFor('migrate-hedge'), riskReduction: riskReductionFor('migrate-hedge'), feasibility: 'historical-sensitivity' },
+    { id: 'stay', label: 'Stay in range', cost: costFor('stay', optional(inputs.stayCostUsdE12 ?? '0')), benefit: benefitFor('stay', 0n), risk: riskFor('stay'), riskReduction: riskReductionFor('stay'), liquidityRelease: liquidityReleaseFor('stay'), feasibility: 'observed' },
+    { id: 'withdraw', label: 'Withdraw to stablecoin', cost: costFor('withdraw', optional(inputs.withdrawCostUsdE12)), benefit: benefitFor('withdraw', 0n), risk: riskFor('withdraw'), riskReduction: riskReductionFor('withdraw'), liquidityRelease: liquidityReleaseFor('withdraw'), feasibility: 'paper-ready' },
+    { id: 'migrate', label: 'Migrate to candidate pool', cost: costFor('migrate', migration), benefit: benefitFor('migrate', feeDelta), risk: riskFor('migrate'), riskReduction: riskReductionFor('migrate'), liquidityRelease: liquidityReleaseFor('migrate'), feasibility: 'paper-ready' },
+    { id: 'reduce', label: 'Reduce spot exposure', cost: costFor('reduce', optional(inputs.reduceCostUsdE12)), benefit: benefitFor('reduce', 0n), risk: riskFor('reduce'), riskReduction: riskReductionFor('reduce'), liquidityRelease: liquidityReleaseFor('reduce'), feasibility: 'quote-backed' },
+    { id: 'stay-hedge', label: 'Stay + proxy hedge', cost: costFor('stay-hedge', hedge), benefit: benefitFor('stay-hedge', 0n), risk: riskFor('stay-hedge'), riskReduction: riskReductionFor('stay-hedge'), liquidityRelease: liquidityReleaseFor('stay-hedge'), feasibility: 'historical-sensitivity' },
+    { id: 'migrate-hedge', label: 'Migrate + proxy hedge', cost: costFor('migrate-hedge', addOptional(migration, hedge)), benefit: benefitFor('migrate-hedge', feeDelta), risk: riskFor('migrate-hedge'), riskReduction: riskReductionFor('migrate-hedge'), liquidityRelease: liquidityReleaseFor('migrate-hedge'), feasibility: 'historical-sensitivity' },
   ].map((alternative) => {
-    const net = alternative.benefit - alternative.cost;
-    const riskAdjustedScore = net - alternative.risk + alternative.riskReduction;
-    const objectiveScore = objective === 'risk-adjusted-capital' ? riskAdjustedScore : objective === 'fee-income' ? alternative.benefit - alternative.cost : objective === 'risk-reduction' ? alternative.riskReduction - alternative.cost : alternative.benefit - alternative.cost;
-    const { cost, benefit, risk, riskReduction, ...publicAlternative } = alternative;
+    const net = alternative.benefit === null || alternative.cost === null ? null : alternative.benefit - alternative.cost;
+    const riskAdjustedScore = net === null || alternative.risk === null || alternative.riskReduction === null ? null : net - alternative.risk + alternative.riskReduction;
+    const objectiveScore = objective === 'risk-adjusted-capital' ? riskAdjustedScore : objective === 'fee-income' ? net : objective === 'risk-reduction' ? alternative.cost === null || alternative.riskReduction === null ? null : alternative.riskReduction - alternative.cost : alternative.cost === null || alternative.liquidityRelease === null ? null : alternative.liquidityRelease - alternative.cost;
+    const { cost, benefit, risk, riskReduction, liquidityRelease, ...publicAlternative } = alternative;
     return {
       ...publicAlternative,
-      costUsd: Number(cost) / Number(USD_SCALE),
-      benefitUsd: Number(benefit) / Number(USD_SCALE),
-      netChangeUsd: Number(net) / Number(USD_SCALE),
-      endingEquityUsd: Number(start + net) / Number(USD_SCALE),
-      downsideUsd: Number(risk) / Number(USD_SCALE),
-      riskReductionUsd: Number(riskReduction) / Number(USD_SCALE),
-      objectiveScoreUsd: Number(objectiveScore) / Number(USD_SCALE),
-      breakEvenDays: benefit > 0n ? Number(cost) / Number(BigInt(inputs.dailyFeeDeltaUsdE12) || 1n) : null,
+      costUsd: cost === null ? null : Number(cost) / Number(USD_SCALE),
+      costStatus: costStatusFor(alternative.id, cost),
+      benefitUsd: benefit === null ? null : Number(benefit) / Number(USD_SCALE),
+      benefitStatus: benefitStatusFor(alternative.id, benefit),
+      netChangeUsd: net === null ? null : Number(net) / Number(USD_SCALE),
+      endingEquityUsd: net === null ? null : Number(start + net) / Number(USD_SCALE),
+      downsideUsd: risk === null ? null : Number(risk) / Number(USD_SCALE),
+      riskReductionUsd: riskReduction === null ? null : Number(riskReduction) / Number(USD_SCALE),
+      liquidityReleaseUsd: liquidityRelease === null ? null : Number(liquidityRelease) / Number(USD_SCALE),
+      objectiveScoreUsd: objectiveScore === null ? null : Number(objectiveScore) / Number(USD_SCALE),
+      breakEvenDays: benefit !== null && benefit > 0n && cost !== null && inputs.dailyFeeDeltaUsdE12 !== null ? Number(cost) / Number(BigInt(inputs.dailyFeeDeltaUsdE12) || 1n) : null,
     };
   });
-  return { version: 'ledger-v2', assumptions: { horizonDays: inputs.horizonDays, objective, costsInUsd: true, feeForecastIsNotGuaranteed: true, avoidedDownsideIsNotRealizedBenefit: true, riskReductionIsModeledOnly: true }, alternatives };
+  return { version: 'ledger-v3', assumptions: { horizonDays: inputs.horizonDays, objective, costsInUsd: true, feeForecastIsNotGuaranteed: true, avoidedDownsideIsNotRealizedBenefit: true, riskReductionIsModeledOnly: true, unknownsNeverCoercedToZero: true, liquidityReleaseIsObjectiveOnly: true }, alternatives };
 }
 
 export function createPaperRun(input: { amountUsd: number; quote: { inputMint: string; outputMint: string; outAmount?: string; priceImpactPct?: string | null }; observedAt?: string; executionCostsUsd?: { immediate?: number | null; scheduled?: number | null; liquidityAware?: number | null }; statuses?: { immediate?: string; scheduled?: string; liquidityAware?: string }; policies?: Array<{ id: string; name: string; status: string; requestedRaw: string; filledRaw: string; inventoryStartRaw: string; inventoryEndRaw: string; costUsd: number | null; costStatus: 'observed' | 'unknown'; rejectionReason?: string | null; observationAt?: string }> }) {
@@ -331,4 +347,170 @@ export function createPaperRun(input: { amountUsd: number; quote: { inputMint: s
     return { ...policy, observationAt: policy.observationAt ?? observedAt, completedPct };
   });
   return { id: `paper_${Date.now().toString(36)}`, mode: 'paper', createdAt: observedAt, intent: input.quote, amountUsd: amount, policies, note: 'Quote-backed forward observations; no pool liquidity was consumed and no fill is claimed.', receiptVersion: 'forward-v1' };
+}
+
+export type ForwardObservation = {
+  streamId: string;
+  sequence: number;
+  observedAt: string;
+  inputMint: string;
+  outputMint: string;
+  inputAmountRaw: string;
+  outputAmountRaw: string | null;
+  priceImpactPct: number | null;
+  routeFeeUsdE12: string | null;
+  networkFeeUsdE12: string | null;
+  quoteDigest?: string | null;
+  reserveUsd?: number | null;
+  volumeUsd24h?: number | null;
+};
+
+export type ForwardPolicyId = 'immediate' | 'scheduled' | 'liquidity-aware';
+
+export type ForwardPolicyState = {
+  id: ForwardPolicyId;
+  status: 'waiting' | 'modeled-fill' | 'deadline-expired' | 'rejected';
+  inventoryStartInputRaw: string;
+  inventoryEndInputRaw: string;
+  inventoryStartOutputRaw: string;
+  inventoryEndOutputRaw: string;
+  requestedInputRaw: string;
+  filledInputRaw: string;
+  filledOutputRaw: string;
+  residualInputRaw: string;
+  completionPct: number;
+  modeledFill: boolean;
+  costUsdE12: string | null;
+  costStatus: 'observed' | 'unknown' | 'zero';
+  fillObservationSequence: number | null;
+  fillObservationAt: string | null;
+  rejectionReason: string | null;
+  outcome?: {
+    status: 'evaluated' | 'unknown';
+    grossEndingEquityUsdE12: string | null;
+    endingEquityUsdE12: string | null;
+    modeledChangeUsdE12: string | null;
+    unknowns: string[];
+    markedAt: string;
+  };
+};
+
+export type ForwardExperimentState = {
+  receiptVersion: 'tempo-forward-v2';
+  id: string;
+  streamId: string;
+  startedAt: string;
+  scheduledAt: string;
+  deadlineAt: string;
+  requestedNotionalUsdE12: string;
+  requestedInputRaw: string;
+  inputMint: string;
+  outputMint: string;
+  inputDecimals: number;
+  outputDecimals: number;
+  observations: ForwardObservation[];
+  policies: ForwardPolicyState[];
+  finalOutcomeAt: string | null;
+  finalOutcomePricesByMint: Record<string, string | number> | null;
+  lifecycleStatus: 'awaiting-observation' | 'awaiting-later-observation' | 'deadline-reached' | 'outcome-evaluated';
+};
+
+function isoMs(value: string) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) throw new Error(`invalid timestamp: ${value}`);
+  return time;
+}
+
+function raw(value: string) {
+  if (!/^\d+$/.test(value)) throw new Error(`invalid raw amount: ${value}`);
+  return BigInt(value);
+}
+
+function observationCost(observation: ForwardObservation, notionalUsdE12: string) {
+  if (observation.priceImpactPct === null || observation.routeFeeUsdE12 === null || observation.networkFeeUsdE12 === null) return { costUsdE12: null, costStatus: 'unknown' as const };
+  const impact = BigInt(notionalUsdE12) * BigInt(Math.round(Math.max(0, observation.priceImpactPct) * 1_000_000)) / 100_000_000n;
+  return { costUsdE12: (impact + BigInt(observation.routeFeeUsdE12) + BigInt(observation.networkFeeUsdE12)).toString(), costStatus: 'observed' as const };
+}
+
+function freshPolicy(id: ForwardPolicyId, requestedInputRaw: string): ForwardPolicyState {
+  return { id, status: 'waiting', inventoryStartInputRaw: requestedInputRaw, inventoryEndInputRaw: requestedInputRaw, inventoryStartOutputRaw: '0', inventoryEndOutputRaw: '0', requestedInputRaw, filledInputRaw: '0', filledOutputRaw: '0', residualInputRaw: requestedInputRaw, completionPct: 0, modeledFill: false, costUsdE12: '0', costStatus: 'zero', fillObservationSequence: null, fillObservationAt: null, rejectionReason: null };
+}
+
+export function createForwardExperiment(input: {
+  id: string;
+  streamId?: string;
+  startedAt: string;
+  scheduledAt?: string;
+  deadlineAt: string;
+  requestedNotionalUsdE12: string;
+  requestedInputRaw: string;
+  inputMint: string;
+  outputMint: string;
+  inputDecimals: number;
+  outputDecimals: number;
+}): ForwardExperimentState {
+  isoMs(input.startedAt); isoMs(input.deadlineAt); isoMs(input.scheduledAt || input.startedAt);
+  if (isoMs(input.deadlineAt) <= isoMs(input.startedAt)) throw new Error('deadline must be after start');
+  raw(input.requestedInputRaw);
+  if (BigInt(input.requestedInputRaw) <= 0n) throw new Error('requested input must be positive');
+  if (!Number.isInteger(input.inputDecimals) || !Number.isInteger(input.outputDecimals) || input.inputDecimals < 0 || input.outputDecimals < 0) throw new Error('token decimals are required');
+  return { receiptVersion: 'tempo-forward-v2', id: input.id, streamId: input.streamId || `stream_${input.id}`, startedAt: input.startedAt, scheduledAt: input.scheduledAt || new Date(isoMs(input.startedAt) + 60_000).toISOString(), deadlineAt: input.deadlineAt, requestedNotionalUsdE12: input.requestedNotionalUsdE12, requestedInputRaw: input.requestedInputRaw, inputMint: input.inputMint, outputMint: input.outputMint, inputDecimals: input.inputDecimals, outputDecimals: input.outputDecimals, observations: [], policies: [freshPolicy('immediate', input.requestedInputRaw), freshPolicy('scheduled', input.requestedInputRaw), freshPolicy('liquidity-aware', input.requestedInputRaw)], finalOutcomeAt: null, finalOutcomePricesByMint: null, lifecycleStatus: 'awaiting-observation' };
+}
+
+function updatePolicyFromObservation(state: ForwardExperimentState, policy: ForwardPolicyState, observation: ForwardObservation) {
+  if (policy.status !== 'waiting') return policy;
+  const firstObservation = state.observations.length === 0;
+  const laterObservation = state.observations.length > 0;
+  const scheduledReady = isoMs(observation.observedAt) >= isoMs(state.scheduledAt);
+  const liquidityReady = observation.reserveUsd !== null && observation.reserveUsd !== undefined && Number.isFinite(observation.reserveUsd) && observation.reserveUsd >= Number(state.requestedNotionalUsdE12) / Number(USD_SCALE) * 1.05;
+  const eligible = policy.id === 'immediate' ? firstObservation : policy.id === 'scheduled' ? laterObservation && scheduledReady : laterObservation && scheduledReady && liquidityReady;
+  if (!eligible) {
+    if (isoMs(observation.observedAt) >= isoMs(state.deadlineAt)) return { ...policy, status: 'deadline-expired' as const, rejectionReason: policy.id === 'liquidity-aware' && !liquidityReady ? 'Liquidity gate never passed before deadline.' : 'No eligible observation arrived before deadline.', residualInputRaw: policy.requestedInputRaw };
+    return policy;
+  }
+  const output = observation.outputAmountRaw === null ? 0n : raw(observation.outputAmountRaw);
+  if (output <= 0n) return { ...policy, rejectionReason: 'Observation did not contain a positive executable output amount.' };
+  const cost = observationCost(observation, state.requestedNotionalUsdE12);
+  return { ...policy, status: 'modeled-fill' as const, inventoryEndInputRaw: '0', inventoryEndOutputRaw: output.toString(), filledInputRaw: policy.requestedInputRaw, filledOutputRaw: output.toString(), residualInputRaw: '0', completionPct: 100, modeledFill: true, costUsdE12: cost.costUsdE12, costStatus: cost.costStatus, fillObservationSequence: observation.sequence, fillObservationAt: observation.observedAt, rejectionReason: null };
+}
+
+export function appendForwardObservation(state: ForwardExperimentState, observation: ForwardObservation): ForwardExperimentState {
+  if (observation.streamId !== state.streamId) throw new Error('observation stream mismatch');
+  if (observation.sequence !== state.observations.length) throw new Error('observation sequence must be contiguous');
+  if (observation.inputMint !== state.inputMint || observation.outputMint !== state.outputMint) throw new Error('observation mint mismatch');
+  if (observation.inputAmountRaw !== state.requestedInputRaw) throw new Error('quote amount does not match requested paper notional');
+  const observedAt = isoMs(observation.observedAt);
+  if (observedAt < isoMs(state.startedAt)) throw new Error('observation predates experiment');
+  const previous = state.observations.at(-1);
+  if (previous && observedAt <= isoMs(previous.observedAt)) throw new Error('observation timestamps must increase');
+  const observations = [...state.observations, observation];
+  const next = { ...state, observations, policies: state.policies.map((policy) => updatePolicyFromObservation(state, policy, observation)) };
+  const deadlineReached = observedAt >= isoMs(state.deadlineAt);
+  const allTerminal = next.policies.every((policy) => policy.status !== 'waiting');
+  return { ...next, lifecycleStatus: allTerminal || deadlineReached ? 'deadline-reached' : observations.length > 1 ? 'awaiting-later-observation' : 'awaiting-later-observation' };
+}
+
+export function recordForwardOutcome(state: ForwardExperimentState, input: { markedAt: string; pricesByMint: Record<string, string | number> }): ForwardExperimentState {
+  const markedAtMs = isoMs(input.markedAt);
+  const last = state.observations.at(-1);
+  if (!last || markedAtMs <= isoMs(last.observedAt)) throw new Error('outcome requires a later observation');
+  const inputPrice = input.pricesByMint[state.inputMint]; const outputPrice = input.pricesByMint[state.outputMint];
+  const unknownPrice = inputPrice === undefined || outputPrice === undefined;
+  const policies = state.policies.map((policy) => {
+    const unknowns: string[] = [];
+    if (unknownPrice) unknowns.push('missing-final-market-price');
+    if (policy.costStatus === 'unknown') unknowns.push('missing-execution-cost');
+    const gross = unknownPrice ? null : tokenValueUsdE12(policy.inventoryEndInputRaw, state.inputDecimals, inputPrice as string | number) + tokenValueUsdE12(policy.inventoryEndOutputRaw, state.outputDecimals, outputPrice as string | number);
+    const ending = gross === null || policy.costUsdE12 === null ? null : gross - BigInt(policy.costUsdE12);
+    const opening = unknownPrice ? null : tokenValueUsdE12(policy.inventoryStartInputRaw, state.inputDecimals, inputPrice as string | number);
+    return { ...policy, outcome: { status: unknowns.length ? 'unknown' as const : 'evaluated' as const, grossEndingEquityUsdE12: gross?.toString() || null, endingEquityUsdE12: ending?.toString() || null, modeledChangeUsdE12: ending === null || opening === null ? null : (ending - opening).toString(), unknowns, markedAt: input.markedAt } };
+  });
+  return { ...state, policies, finalOutcomeAt: input.markedAt, finalOutcomePricesByMint: { ...input.pricesByMint }, lifecycleStatus: 'outcome-evaluated' };
+}
+
+export function replayForwardExperiment(state: ForwardExperimentState) {
+  let replayed = createForwardExperiment({ id: state.id, streamId: state.streamId, startedAt: state.startedAt, scheduledAt: state.scheduledAt, deadlineAt: state.deadlineAt, requestedNotionalUsdE12: state.requestedNotionalUsdE12, requestedInputRaw: state.requestedInputRaw, inputMint: state.inputMint, outputMint: state.outputMint, inputDecimals: state.inputDecimals, outputDecimals: state.outputDecimals });
+  for (const observation of state.observations) replayed = appendForwardObservation(replayed, observation);
+  if (state.finalOutcomeAt && state.finalOutcomePricesByMint) replayed = recordForwardOutcome(replayed, { markedAt: state.finalOutcomeAt, pricesByMint: state.finalOutcomePricesByMint });
+  return replayed;
 }

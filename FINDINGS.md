@@ -8,7 +8,9 @@ This file records the implementation status without promoting the supplied feasi
 - Jupiter Swap V2 quote-only route with explicit `quote ≠ fill` semantics.
 - Helius read-only public address exploration with Solana public-key validation and slot-tagged balances, plus an Orca Whirlpools SDK adapter that decodes owner position NFTs, current range/liquidity, raw principal, fee quotes, rewards and an independent amount cross-check.
 - Unified Decision Lab with stay, withdraw, migrate, reduce, stay+hedge and migrate+hedge alternatives on one deterministic integer ledger.
-- Persistent browser paper run history plus a workspace-scoped D1 receipt endpoint; each paper experiment records one shared timestamped observation stream with independent policy inventory, cost status, completion and rejection accounting.
+- Persistent browser paper run history plus a workspace-scoped D1 receipt endpoint; each TEMPO experiment records a shared forward timestamped observation stream with independent policy inventory, cost status, completion, residuals, deadlines, rejection accounting, later marks and replay equality.
+- Decision receipts are server-validated and independently replayable; subsequent outcomes are append-only and owner-scoped.
+- Provider results are cached with short TTLs and in-flight deduplication; CoinGecko ablation fails closed on the server.
 - Orca/Phoenix state labels and release gates that refuse unsupported exact accounting or live claims.
 - Responsive UI at mobile, tablet and desktop breakpoints; keyboard focus, reduced motion, labelled controls and contained horizontal tables.
 - Native App Router landing/workspace routes, direct links, responsive navigation and browser back/forward coverage.
@@ -22,4 +24,5 @@ This file records the implementation status without promoting the supplied feasi
 - Phoenix funding, liquidation and venue parity are not proven; hedges are sensitivities, not protection recommendations.
 - CoinGecko entitlement, quota and high-load behavior are environment/account dependent. REST is the bounded fallback.
 - Paper history is mirrored to private D1 only when the configured Worker session is available; the local browser copy remains the offline fallback. Activity is not publicly readable and requires the workspace bearer token.
-- Privy app configuration is surfaced as a deployment gate, while the zero-budget fallback is an opaque private paper session plus external wallet-standard connection. No unverified Privy token is accepted as identity.
+- Privy access tokens are verified server-side against cached Privy JWKS when configured. Sessions expire and can be revoked; wallet ownership uses a one-time Ed25519 challenge. The zero-budget fallback is an opaque private paper session plus external wallet-standard connection. No unverified Privy token is accepted as identity.
+- The current Orca adapter binds every observed position to its pool and token mints, but does not claim cost basis without deposit history. LP-vs-hold and migration results remain explicitly blocked or quote-required when that evidence is missing.

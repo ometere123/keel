@@ -10,12 +10,27 @@ const cgPro = () => Boolean(process.env.COINGECKO_PRO_API_KEY);
 const onchainBase = () => process.env.COINGECKO_ONCHAIN_BASE_URL || (cgPro() ? 'https://pro-api.coingecko.com/api/v3/onchain' : 'https://api.geckoterminal.com/api/v2');
 const restBase = () => process.env.COINGECKO_BASE_URL || (cgPro() ? 'https://pro-api.coingecko.com/api/v3' : 'https://api.coingecko.com/api/v3');
 
+const providerCache = new Map<string, { expiresAt: number; body: JsonRecord }>();
+const providerInflight = new Map<string, Promise<JsonRecord>>();
+
 async function jsonFetch(url: string, headers: HeadersInit = {}) {
   if (process.env.KEEL_ABLATION === 'coingecko') throw new Error('CoinGecko dependency ablated for server-side resilience test');
-  const response = await upstreamFetch(url, { headers: { accept: 'application/json', 'user-agent': 'KEEL-Capital-Decision-Lab/0.2', ...headers }, cache: 'no-store' });
-  const body = await response.json().catch(() => ({})) as JsonRecord;
-  if (!response.ok) throw new Error(`${response.status} ${body?.status?.error_message || body?.errors?.[0]?.title || 'provider request failed'}`);
-  return body;
+  const now = Date.now();
+  const cached = providerCache.get(url);
+  if (cached && cached.expiresAt > now) return cached.body;
+  const pending = providerInflight.get(url);
+  if (pending) return pending;
+  const ttl = url.includes('/order?') ? 5_000 : url.includes('market_chart') ? 60_000 : url.includes('/trades') || url.includes('/liquidity_events') ? 10_000 : 30_000;
+  const request = upstreamFetch(url, { headers: { accept: 'application/json', 'user-agent': 'KEEL-Capital-Decision-Lab/0.2', ...headers }, cache: 'no-store' })
+    .then(async (response) => {
+      const body = await response.json().catch(() => ({})) as JsonRecord;
+      if (!response.ok) throw new Error(`${response.status} ${body?.status?.error_message || body?.errors?.[0]?.title || 'provider request failed'}`);
+      providerCache.set(url, { expiresAt: Date.now() + ttl, body });
+      return body;
+    })
+    .finally(() => providerInflight.delete(url));
+  providerInflight.set(url, request);
+  return request;
 }
 
 function cgHeaders() {

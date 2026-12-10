@@ -24,6 +24,7 @@
     "test:browser": "node scripts/browser-smoke.mjs",
     "smoke:production": "node scripts/smoke-production.mjs",
     "smoke:worker": "node scripts/smoke-worker.mjs",
+    "smoke:worker:lifecycle": "node scripts/smoke-worker-lifecycle.mjs",
     "build:worker": "wrangler deploy --config apps/api/wrangler.jsonc --dry-run --outdir=dist-worker",
     "dev:worker": "wrangler dev apps/api/worker.ts --local --persist-to=.wrangler",
     "format": "prettier --write ."

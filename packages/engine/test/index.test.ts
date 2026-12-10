@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertEquityConservation, assertSwapConservation, assertUniqueLedgerComponentIds, createPaperRun, decimalToScaled, evaluateDecision, executionCostUsdE12, fitOutOfSampleProxyHedge, hedgeLiquidationStress, perpetualEquityUsdE12, tokenValueUsdE12, valueTokenLots, valueTokenLotsDetailed } from '../src/index';
+import { appendForwardObservation, assertEquityConservation, assertSwapConservation, assertUniqueLedgerComponentIds, compareLpWithHold, createForwardExperiment, createPaperRun, decimalToScaled, evaluateDecision, executionCostDetailedUsdE12, executionCostUsdE12, fitOutOfSampleProxyHedge, hedgeLiquidationStress, perpetualEquityUsdE12, recordForwardOutcome, replayForwardExperiment, tokenValueUsdE12, valueTokenLots, valueTokenLotsDetailed } from '../src/index';
 
 describe('KEEL integer ledger', () => {
   it('scales decimal values without floating point', () => {
@@ -57,5 +57,36 @@ describe('KEEL integer ledger', () => {
     expect(stress.maintenanceFractionAssumption).toBe(0.03);
     expect(stress.liquidated).toBe(true);
     expect(stress.liquidation?.testIndex).toBe(0);
+  });
+  it('does not turn an unknown network cost into zero', () => {
+    expect(executionCostDetailedUsdE12({ notionalUsd: 100, priceImpactPct: 1, routeFeeUsd: 0.2, networkFeeUsd: null }).costUsdE12).toBeNull();
+    expect(compareLpWithHold({ initialDeposits: [{ mint: 'A', decimals: 6, raw: '1000000' }], currentPosition: [{ mint: 'A', decimals: 6, principalRaw: '1000000', feeStatus: 'zero', rewardStatus: 'zero' }], collectedFees: [], pricesByMint: { A: '1' } }).lpVsHoldAfterNetworkCostsUsdE12).toBeNull();
+    expect(evaluateDecision({ startingEquityUsdE12: decimalToScaled('100').toString(), migrationCostUsdE12: null, dailyFeeDeltaUsdE12: null, hedgeCostUsdE12: null, hedgeDownsideOffsetUsdE12: null, horizonDays: 1 }).alternatives.find((item) => item.id === 'stay')?.downsideUsd).toBeNull();
+  });
+  it('records a forward stream with independent later-policy fills and outcome evaluation', () => {
+    const start = createForwardExperiment({ id: 'paper-forward', streamId: 'stream-forward', startedAt: '2026-12-10T00:00:00.000Z', scheduledAt: '2026-12-10T00:01:00.000Z', deadlineAt: '2026-12-10T00:02:00.000Z', requestedNotionalUsdE12: decimalToScaled('100').toString(), requestedInputRaw: '1000000000', inputMint: 'SOL', outputMint: 'USDC', inputDecimals: 9, outputDecimals: 6 });
+    const first = appendForwardObservation(start, { streamId: 'stream-forward', sequence: 0, observedAt: '2026-12-10T00:00:10.000Z', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '1000000000', outputAmountRaw: '99000000', priceImpactPct: 1, routeFeeUsdE12: '1000000000', networkFeeUsdE12: '2000000000', reserveUsd: 1000, volumeUsd24h: 500 });
+    expect(first.policies.map((policy) => policy.status)).toEqual(['modeled-fill', 'waiting', 'waiting']);
+    const second = appendForwardObservation(first, { streamId: 'stream-forward', sequence: 1, observedAt: '2026-12-10T00:01:10.000Z', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '1000000000', outputAmountRaw: '100000000', priceImpactPct: 2, routeFeeUsdE12: '1000000000', networkFeeUsdE12: '2000000000', reserveUsd: 10000, volumeUsd24h: 5000 });
+    expect(second.observations).toHaveLength(2);
+    expect(second.policies.map((policy) => policy.completionPct)).toEqual([100, 100, 100]);
+    expect(new Set(second.policies.map((policy) => policy.fillObservationSequence))).toEqual(new Set([0, 1]));
+    expect(second.policies[1].costUsdE12).toBe('2003000000000');
+    const outcome = recordForwardOutcome(second, { markedAt: '2026-12-10T00:01:30.000Z', pricesByMint: { SOL: 100, USDC: 1 } });
+    expect(outcome.lifecycleStatus).toBe('outcome-evaluated');
+    expect(outcome.policies.every((policy) => policy.outcome?.status === 'evaluated')).toBe(true);
+    const replay = replayForwardExperiment(outcome);
+    expect(replay.policies).toEqual(outcome.policies);
+    expect(replay.finalOutcomePricesByMint).toEqual({ SOL: 100, USDC: 1 });
+  });
+  it('rejects an observation quoted for unrelated raw token quantity', () => {
+    const state = createForwardExperiment({ id: 'paper-mismatch', startedAt: '2026-12-10T00:00:00.000Z', deadlineAt: '2026-12-10T00:02:00.000Z', requestedNotionalUsdE12: decimalToScaled('10').toString(), requestedInputRaw: '100000000', inputMint: 'SOL', outputMint: 'USDC', inputDecimals: 9, outputDecimals: 6 });
+    expect(() => appendForwardObservation(state, { streamId: state.streamId, sequence: 0, observedAt: '2026-12-10T00:00:10.000Z', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '1000000000', outputAmountRaw: '10000000', priceImpactPct: 1, routeFeeUsdE12: '0', networkFeeUsdE12: '0' })).toThrow(/amount/);
+  });
+  it('makes liquidity release a distinct decision objective', () => {
+    const result = evaluateDecision({ objective: 'liquidity-release', startingEquityUsdE12: decimalToScaled('1000').toString(), migrationCostUsdE12: '1000000000', dailyFeeDeltaUsdE12: null, hedgeCostUsdE12: null, hedgeDownsideOffsetUsdE12: null, horizonDays: 5, withdrawCostUsdE12: null, liquidityReleaseByAlternativeUsdE12: { withdraw: decimalToScaled('500').toString() }, costByAlternativeUsdE12: { withdraw: null } });
+    const withdraw = result.alternatives.find((item) => item.id === 'withdraw');
+    expect(withdraw?.objectiveScoreUsd).toBeNull();
+    expect(withdraw?.liquidityReleaseUsd).toBe(500);
   });
 });

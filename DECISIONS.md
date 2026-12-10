@@ -12,6 +12,9 @@
 - A quote observation cannot create a fill. Forward policies share the same timestamped observation stream and each carries its own raw inventory, cost status, completion and rejection reason. Scheduled execution requires a later recorded observation.
 - Avoided downside is modeled risk reduction, never expected or realized return. Hedge candidates are selected on validation only; untouched test results are reported after selection.
 - Missing Orca fee/reward data is unknown, not zero. Mint identity, raw quantities, slot and cost-basis availability are shown with the position.
+- Every financial action has its own quote evidence or an explicit unknown cost. A one-SOL quote is never reused for an unrelated migration, reduction or hedge transition.
+- TEMPO uses an append-only forward stream. The same observations feed immediate, scheduled and liquidity-aware policies, but inventory, fills, costs, residuals and completion are independent; the receipt stores final marks so replay includes subsequent outcome evaluation.
+- The Worker is the authority for persisted decision receipts: it validates CoinGecko freshness, distinct Jupiter quote digests, raw quantities and transition provenance before recomputing the integer ledger. Client calculations remain display inputs only.
 
 ## Live execution gate
 
