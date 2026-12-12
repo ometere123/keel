@@ -1,13 +1,14 @@
 {
-  "verifiedAt": "2026-12-10T18:40:43Z",
-  "sourceCommit": "63ea267e54ca01322a4827dcdcc105874572d85c",
+  "verifiedAt": "2026-12-12T01:20:41Z",
+  "sourceCommit": "c32441063fd2f03eae46cd02da8486f521e32d91",
   "vercel": {
-    "deploymentId": "dpl_5nY8ksi3JmW6MZzFDYagDWMaWfEe",
+    "deploymentId": "dpl_EfiG7ZAPuRmqDPMRefahkt3kxHiJ",
     "state": "READY",
     "url": "https://keel-capital-decision-lab.vercel.app"
   },
   "worker": {
-    "deploymentVersion": "9fed674f6e4740eea673292097d0dfce",
+    "deploymentId": "f5102056c67f405994fe0f7141a9943c",
+    "deploymentVersion": "7551beae5bee448aaff6bb80cb8e05c3",
     "url": "https://keel-capital-api.delealufejoel.workers.dev",
     "paper": true,
     "mainnetSend": false
@@ -19,13 +20,14 @@
     "backNavigation": true,
     "horizontalOverflow": false
   },
-  "tempo": {
-    "receiptId": "receipt_smoke-forward-1796928027243",
+  "paperLifecycle": {
+    "receiptId": "receipt_smoke-forward-1797038320892",
     "marketSource": "CoinGecko",
     "observations": 2,
     "policyCount": 3,
     "executionCostStatus": "unknown-when-network-fee-unobserved",
-    "replayMatches": true
+    "replayMatches": true,
+    "integrityMatches": true
   },
   "claimsNotMade": ["mainnet settlement", "backend signing", "perpetual venue parity", "exact historical Orca cost basis without deposit history"]
 }
