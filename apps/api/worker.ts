@@ -41,17 +41,18 @@ function corsOrigin(request: Request, env: Env) {
 
 type CacheEntry = { expiresAt: number; value: unknown };
 const providerCache = new Map<string, CacheEntry>();
-const providerInflight = new Map<string, Promise<unknown>>();
 
 async function cachedProvider<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const now = Date.now();
   const cached = providerCache.get(key);
   if (cached && cached.expiresAt > now) return cached.value as T;
-  const inflight = providerInflight.get(key) as Promise<T> | undefined;
-  if (inflight) return inflight;
-  const pending = load().then((value) => { providerCache.set(key, { expiresAt: Date.now() + ttlMs, value }); return value; }).finally(() => providerInflight.delete(key));
-  providerInflight.set(key, pending);
-  return pending;
+  // Do not retain unresolved promises in Worker module scope. A promise created
+  // by one request can outlive that request and Cloudflare will reject a later
+  // request that tries to await it. The bounded value cache is safe to reuse;
+  // request-local callers already share their own Promise.all work.
+  const value = await load();
+  providerCache.set(key, { expiresAt: Date.now() + ttlMs, value });
+  return value;
 }
 
 async function fetchCoinGeckoUncached(env: Env) {
