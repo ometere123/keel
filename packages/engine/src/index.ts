@@ -78,11 +78,25 @@ export function valueTokenLotsDetailed(lots: TokenLot[], pricesByMint: Record<st
 
 export function perpetualEquityUsdE12(input: {
   collateralUsdE12: string;
-  unrealizedPnlUsdE12?: string;
-  fundingOwedUsdE12?: string;
-  unsettledFeesUsdE12?: string;
+  unrealizedPnlUsdE12?: string | null;
+  fundingOwedUsdE12?: string | null;
+  unsettledFeesUsdE12?: string | null;
 }): bigint {
-  return BigInt(input.collateralUsdE12) + BigInt(input.unrealizedPnlUsdE12 ?? '0') - BigInt(input.fundingOwedUsdE12 ?? '0') - BigInt(input.unsettledFeesUsdE12 ?? '0');
+  const detailed = perpetualEquityDetailedUsdE12(input);
+  if (detailed.unknownFields.length) throw new Error(`perpetual equity is incomplete: ${detailed.unknownFields.join(',')}`);
+  return BigInt(detailed.equityUsdE12 as string);
+}
+
+export function perpetualEquityDetailedUsdE12(input: {
+  collateralUsdE12: string;
+  unrealizedPnlUsdE12?: string | null;
+  fundingOwedUsdE12?: string | null;
+  unsettledFeesUsdE12?: string | null;
+}) {
+  const unknownFields = (['unrealizedPnlUsdE12', 'fundingOwedUsdE12', 'unsettledFeesUsdE12'] as const).filter((field) => input[field] === null || input[field] === undefined);
+  if (unknownFields.length) return { equityUsdE12: null, status: 'insufficient-evidence' as const, unknownFields: [...unknownFields] };
+  const equity = BigInt(input.collateralUsdE12) + BigInt(input.unrealizedPnlUsdE12 as string) - BigInt(input.fundingOwedUsdE12 as string) - BigInt(input.unsettledFeesUsdE12 as string);
+  return { equityUsdE12: equity.toString(), status: 'complete' as const, unknownFields: [] as string[] };
 }
 
 export function portfolioEquityUsdE12(input: {
@@ -137,15 +151,33 @@ export function assertSwapConservation(input: {
 export function evaluateScenario(input: {
   name: string;
   startingEquityUsdE12: string;
-  realizedPnlUsdE12?: string;
-  executionCostUsdE12?: string;
-  fundingPaidUsdE12?: string;
-  withdrawalCostUsdE12?: string;
-  migrationCostUsdE12?: string;
+  realizedPnlUsdE12?: string | null;
+  executionCostUsdE12?: string | null;
+  fundingPaidUsdE12?: string | null;
+  withdrawalCostUsdE12?: string | null;
+  migrationCostUsdE12?: string | null;
 }) {
-  const costs = BigInt(input.executionCostUsdE12 ?? '0') + BigInt(input.fundingPaidUsdE12 ?? '0') + BigInt(input.withdrawalCostUsdE12 ?? '0') + BigInt(input.migrationCostUsdE12 ?? '0');
-  const ending = BigInt(input.startingEquityUsdE12) + BigInt(input.realizedPnlUsdE12 ?? '0') - costs;
-  return { name: input.name, startingEquityUsdE12: input.startingEquityUsdE12, realizedPnlUsdE12: input.realizedPnlUsdE12 ?? '0', itemizedCostsUsdE12: costs.toString(), endingEquityUsdE12: ending.toString() };
+  const detailed = evaluateScenarioDetailed(input);
+  if (detailed.status !== 'complete') throw new Error(`scenario has unknown financial inputs: ${detailed.unknownFields.join(',')}`);
+  return { name: input.name, startingEquityUsdE12: input.startingEquityUsdE12, realizedPnlUsdE12: detailed.realizedPnlUsdE12 as string, itemizedCostsUsdE12: detailed.itemizedCostsUsdE12 as string, endingEquityUsdE12: detailed.endingEquityUsdE12 as string };
+}
+
+export function evaluateScenarioDetailed(input: {
+  name: string;
+  startingEquityUsdE12: string;
+  realizedPnlUsdE12?: string | null;
+  executionCostUsdE12?: string | null;
+  fundingPaidUsdE12?: string | null;
+  withdrawalCostUsdE12?: string | null;
+  migrationCostUsdE12?: string | null;
+}) {
+  const fields = ['realizedPnlUsdE12', 'executionCostUsdE12', 'fundingPaidUsdE12', 'withdrawalCostUsdE12', 'migrationCostUsdE12'] as const;
+  const unknownFields = fields.filter((field) => input[field] === null || input[field] === undefined);
+  if (unknownFields.length) return { name: input.name, status: 'insufficient-evidence' as const, unknownFields: [...unknownFields], realizedPnlUsdE12: null, itemizedCostsUsdE12: null, endingEquityUsdE12: null };
+  const realized = BigInt(input.realizedPnlUsdE12 as string);
+  const costs = BigInt(input.executionCostUsdE12 as string) + BigInt(input.fundingPaidUsdE12 as string) + BigInt(input.withdrawalCostUsdE12 as string) + BigInt(input.migrationCostUsdE12 as string);
+  const ending = BigInt(input.startingEquityUsdE12) + realized - costs;
+  return { name: input.name, status: 'complete' as const, unknownFields: [] as string[], realizedPnlUsdE12: realized.toString(), itemizedCostsUsdE12: costs.toString(), endingEquityUsdE12: ending.toString() };
 }
 
 export function compareLpWithHold(input: {
@@ -170,15 +202,145 @@ export function poolFeeCapacityUsdE12(pool: ObservedPool) {
 }
 
 export function executionCostUsdE12(input: { notionalUsd: number; priceImpactPct?: number | null; routeFeeUsd?: number | null; networkFeeUsd?: number | null }) {
-  const impact = Math.max(0, Number(input.priceImpactPct ?? 0)) / 100 * Math.max(0, input.notionalUsd);
-  const route = Math.max(0, Number(input.routeFeeUsd ?? 0));
-  const network = Math.max(0, Number(input.networkFeeUsd ?? 0));
+  if (input.priceImpactPct === null || input.priceImpactPct === undefined || input.routeFeeUsd === null || input.routeFeeUsd === undefined || input.networkFeeUsd === null || input.networkFeeUsd === undefined) throw new Error('execution cost component is unknown');
+  if (!Number.isFinite(input.notionalUsd) || input.notionalUsd < 0) throw new Error('notional must be a non-negative finite number');
+  const impact = Math.max(0, Number(input.priceImpactPct)) / 100 * input.notionalUsd;
+  const route = Math.max(0, Number(input.routeFeeUsd));
+  const network = Math.max(0, Number(input.networkFeeUsd));
   return decimalToScaled(impact + route + network);
 }
 
 export function executionCostDetailedUsdE12(input: { notionalUsd: number; priceImpactPct?: number | null; routeFeeUsd?: number | null; networkFeeUsd?: number | null }) {
   if (input.priceImpactPct === null || input.priceImpactPct === undefined || input.routeFeeUsd === null || input.routeFeeUsd === undefined || input.networkFeeUsd === null || input.networkFeeUsd === undefined) return { costUsdE12: null, status: 'unknown' as const, components: { priceImpactUsd: input.priceImpactPct === null || input.priceImpactPct === undefined ? null : Math.max(0, input.priceImpactPct) / 100 * Math.max(0, input.notionalUsd), routeFeeUsd: input.routeFeeUsd ?? null, networkFeeUsd: input.networkFeeUsd ?? null } };
   return { costUsdE12: executionCostUsdE12(input).toString(), status: 'observed' as const, components: { priceImpactUsd: Math.max(0, input.priceImpactPct) / 100 * Math.max(0, input.notionalUsd), routeFeeUsd: input.routeFeeUsd, networkFeeUsd: input.networkFeeUsd } };
+}
+
+export type CapitalMovementHurdleInput = {
+  transitionCostUsdE12: string | null;
+  ongoingCostUsdE12?: string | null;
+  expectedIncrementalBenefitUsdE12: string | null;
+  expectedIncrementalBenefitPerDayUsdE12?: string | null;
+  horizonDays: number;
+};
+
+export function capitalMovementHurdle(input: CapitalMovementHurdleInput) {
+  const unknownFields: string[] = [];
+  if (input.transitionCostUsdE12 === null || input.transitionCostUsdE12 === undefined) unknownFields.push('transitionCostUsdE12');
+  if (input.ongoingCostUsdE12 === null || input.ongoingCostUsdE12 === undefined) unknownFields.push('ongoingCostUsdE12');
+  if (input.expectedIncrementalBenefitUsdE12 === null || input.expectedIncrementalBenefitUsdE12 === undefined) unknownFields.push('expectedIncrementalBenefitUsdE12');
+  if (unknownFields.length) return { status: 'insufficient-evidence' as const, unknownFields, requiredBenefitUsdE12: null, netBenefitUsdE12: null, breakEvenDays: null, rejectionReason: 'A material transition, ongoing cost or benefit observation is unavailable.' };
+  if (!Number.isInteger(input.horizonDays) || input.horizonDays <= 0) throw new Error('horizonDays must be a positive integer');
+  const transition = BigInt(input.transitionCostUsdE12 as string);
+  const ongoing = BigInt(input.ongoingCostUsdE12 as string);
+  const benefit = BigInt(input.expectedIncrementalBenefitUsdE12 as string);
+  if (transition < 0n || ongoing < 0n) throw new Error('movement costs cannot be negative');
+  const required = transition + ongoing;
+  const net = benefit - required;
+  const daily = input.expectedIncrementalBenefitPerDayUsdE12 === null || input.expectedIncrementalBenefitPerDayUsdE12 === undefined ? null : BigInt(input.expectedIncrementalBenefitPerDayUsdE12);
+  const breakEvenDays = daily !== null && daily > 0n ? Number((required + daily - 1n) / daily) : null;
+  return { status: net >= 0n ? 'eligible' as const : 'reject' as const, unknownFields: [] as string[], requiredBenefitUsdE12: required.toString(), netBenefitUsdE12: net.toString(), breakEvenDays, rejectionReason: net >= 0n ? null : 'Expected incremental benefit does not overcome the capital movement hurdle.' };
+}
+
+export type CapitalFrontierAlternative = {
+  id: string;
+  label: string;
+  action: 'stay' | 'increase' | 'reduce' | 'withdraw' | 'rerange' | 'migrate' | 'hedge';
+  startingInventoryByMint: Record<string, string>;
+  allocationBps: number;
+  expectedBenefitUsdE12: string | null;
+  transitionCostUsdE12: string | null;
+  ongoingCostUsdE12: string | null;
+  downsideUsdE12: string | null;
+  riskReductionUsdE12: string | null;
+  liquidityReleaseUsdE12: string | null;
+  collateralRequiredUsdE12?: string | null;
+  expectedBenefitPerDayUsdE12?: string | null;
+  evidenceStatus: 'observed' | 'modeled' | 'zero' | 'unknown';
+};
+
+export function evaluateCapitalFrontier(input: {
+  startingCapitalUsdE12: string;
+  startingInventoryByMint: Record<string, string>;
+  horizonDays: number;
+  objective: 'risk-adjusted-capital' | 'fee-income' | 'liquidity-release' | 'risk-reduction';
+  maxDownsideUsdE12?: string | null;
+  alternatives: CapitalFrontierAlternative[];
+}) {
+  if (!Number.isInteger(input.horizonDays) || input.horizonDays <= 0) throw new Error('horizonDays must be a positive integer');
+  const openingCapital = BigInt(input.startingCapitalUsdE12);
+  const openingInventory = JSON.stringify(Object.fromEntries(Object.entries(input.startingInventoryByMint).sort(([a], [b]) => a.localeCompare(b))));
+  const maxDownside = input.maxDownsideUsdE12 === null || input.maxDownsideUsdE12 === undefined ? null : BigInt(input.maxDownsideUsdE12);
+  const seen = new Set<string>();
+  const evaluated = input.alternatives.map((alternative) => {
+    if (seen.has(alternative.id)) throw new Error(`duplicate frontier alternative: ${alternative.id}`);
+    seen.add(alternative.id);
+    if (!Number.isInteger(alternative.allocationBps) || alternative.allocationBps < 0 || alternative.allocationBps > 10_000) throw new Error(`allocation out of range: ${alternative.id}`);
+    const sameInventory = JSON.stringify(Object.fromEntries(Object.entries(alternative.startingInventoryByMint).sort(([a], [b]) => a.localeCompare(b)))) === openingInventory;
+    const unknownFields: string[] = [];
+    if (!sameInventory) unknownFields.push('startingInventoryByMint');
+    for (const field of ['expectedBenefitUsdE12', 'transitionCostUsdE12', 'ongoingCostUsdE12', 'downsideUsdE12', 'riskReductionUsdE12', 'liquidityReleaseUsdE12'] as const) if (alternative[field] === null || alternative[field] === undefined) unknownFields.push(field);
+    const collateral = alternative.collateralRequiredUsdE12 === null || alternative.collateralRequiredUsdE12 === undefined ? 0n : BigInt(alternative.collateralRequiredUsdE12);
+    if (collateral > openingCapital) unknownFields.push('collateral-capacity');
+    const hurdle = unknownFields.length ? null : capitalMovementHurdle({ transitionCostUsdE12: alternative.transitionCostUsdE12, ongoingCostUsdE12: alternative.ongoingCostUsdE12, expectedIncrementalBenefitUsdE12: alternative.expectedBenefitUsdE12, expectedIncrementalBenefitPerDayUsdE12: alternative.expectedBenefitPerDayUsdE12 ?? null, horizonDays: input.horizonDays });
+    const transition = alternative.transitionCostUsdE12 === null || alternative.transitionCostUsdE12 === undefined ? null : BigInt(alternative.transitionCostUsdE12);
+    const ongoing = alternative.ongoingCostUsdE12 === null || alternative.ongoingCostUsdE12 === undefined ? null : BigInt(alternative.ongoingCostUsdE12);
+    const benefit = alternative.expectedBenefitUsdE12 === null || alternative.expectedBenefitUsdE12 === undefined ? null : BigInt(alternative.expectedBenefitUsdE12);
+    const downside = alternative.downsideUsdE12 === null || alternative.downsideUsdE12 === undefined ? null : BigInt(alternative.downsideUsdE12);
+    if (transition !== null && transition < 0n) throw new Error(`negative transition cost: ${alternative.id}`);
+    if (ongoing !== null && ongoing < 0n) throw new Error(`negative ongoing cost: ${alternative.id}`);
+    const net = benefit === null || transition === null || ongoing === null ? null : benefit - transition - ongoing;
+    const residual = transition === null ? null : openingCapital - transition - collateral;
+    const constraintRejected = residual !== null && residual < 0n || maxDownside !== null && downside !== null && downside > maxDownside;
+    const status = unknownFields.length ? 'insufficient-evidence' as const : constraintRejected ? 'reject' as const : hurdle?.status === 'reject' ? 'reject' as const : 'eligible' as const;
+    const score = status !== 'eligible' || net === null || downside === null || alternative.riskReductionUsdE12 === null || alternative.liquidityReleaseUsdE12 === null ? null : (() => {
+      const riskReduction = BigInt(alternative.riskReductionUsdE12);
+      const release = BigInt(alternative.liquidityReleaseUsdE12);
+      if (input.objective === 'fee-income') return net;
+      if (input.objective === 'liquidity-release') return release - (transition as bigint) - (ongoing as bigint);
+      if (input.objective === 'risk-reduction') return riskReduction - (transition as bigint) - (ongoing as bigint);
+      return net - downside + riskReduction;
+    })();
+    return { ...alternative, status, unknownFields, hurdle, netBenefitUsdE12: net?.toString() ?? null, residualCapitalUsdE12: residual?.toString() ?? null, objectiveScoreUsdE12: score?.toString() ?? null, dominatedBy: [] as string[] };
+  });
+  for (const candidate of evaluated) {
+    if (candidate.status !== 'eligible' || candidate.objectiveScoreUsdE12 === null) continue;
+    for (const other of evaluated) {
+      if (other.id === candidate.id || other.status !== 'eligible' || other.netBenefitUsdE12 === null || other.downsideUsdE12 === null || other.liquidityReleaseUsdE12 === null) continue;
+      const betterOrEqual = BigInt(other.netBenefitUsdE12) >= BigInt(candidate.netBenefitUsdE12 as string) && BigInt(other.downsideUsdE12) <= BigInt(candidate.downsideUsdE12 as string) && BigInt(other.liquidityReleaseUsdE12) >= BigInt(candidate.liquidityReleaseUsdE12 as string);
+      const strictlyBetter = BigInt(other.netBenefitUsdE12) > BigInt(candidate.netBenefitUsdE12 as string) || BigInt(other.downsideUsdE12) < BigInt(candidate.downsideUsdE12 as string) || BigInt(other.liquidityReleaseUsdE12) > BigInt(candidate.liquidityReleaseUsdE12 as string);
+      if (betterOrEqual && strictlyBetter) candidate.dominatedBy.push(other.id);
+    }
+  }
+  const frontier = evaluated.filter((alternative) => alternative.status === 'eligible' && alternative.objectiveScoreUsdE12 !== null && alternative.dominatedBy.length === 0).sort((a, b) => Number(BigInt(b.objectiveScoreUsdE12 as string) - BigInt(a.objectiveScoreUsdE12 as string))).map((alternative) => alternative.id);
+  const selectedId = frontier[0] || null;
+  return { version: 'frontier-v1', objective: input.objective, startingCapitalUsdE12: input.startingCapitalUsdE12, startingInventoryByMint: input.startingInventoryByMint, horizonDays: input.horizonDays, frontier, selectedId, alternatives: evaluated };
+}
+
+export type ExecutionCapacityQuote = {
+  quoteId?: string;
+  inputMint: string;
+  outputMint: string;
+  inputAmountRaw: string;
+  outputAmountRaw: string | null;
+  notionalUsd: number | null;
+  observedAt: string;
+  priceImpactPct: number | null;
+  routeFeeUsd: number | null;
+  networkFeeUsd: number | null;
+};
+
+export function buildExecutionCapacityCurve(input: { inputMint: string; outputMint: string; quotes: ExecutionCapacityQuote[] }) {
+  const seenAmounts = new Set<string>();
+  const points = input.quotes.map((quote) => {
+    if (quote.inputMint !== input.inputMint || quote.outputMint !== input.outputMint) throw new Error('capacity curve mint mismatch');
+    if (seenAmounts.has(quote.inputAmountRaw)) throw new Error('capacity curve reused input amount');
+    seenAmounts.add(quote.inputAmountRaw);
+    raw(quote.inputAmountRaw);
+    const output = quote.outputAmountRaw === null ? null : raw(quote.outputAmountRaw);
+    const cost = quote.notionalUsd === null ? { costUsdE12: null, status: 'unknown' as const } : executionCostDetailedUsdE12({ notionalUsd: quote.notionalUsd, priceImpactPct: quote.priceImpactPct, routeFeeUsd: quote.routeFeeUsd, networkFeeUsd: quote.networkFeeUsd });
+    return { quoteId: quote.quoteId || null, inputAmountRaw: quote.inputAmountRaw, outputAmountRaw: output?.toString() ?? null, observedAt: quote.observedAt, outputPerInput: output === null ? null : Number(output) / Number(raw(quote.inputAmountRaw)), costUsdE12: cost.costUsdE12, costStatus: cost.status, executable: output !== null && output > 0n, validity: output === null ? 'insufficient-evidence' as const : 'quote-only' as const };
+  }).sort((a, b) => Number(BigInt(a.inputAmountRaw) - BigInt(b.inputAmountRaw)));
+  return { version: 'capacity-v1', inputMint: input.inputMint, outputMint: input.outputMint, points, sourceClass: 'size-specific quote observations; no fills claimed' as const };
 }
 
 type HedgeRow = { timestamp: number; assetUsd: number; proxyUsd: number };
@@ -396,7 +558,7 @@ export type ForwardPolicyState = {
 };
 
 export type ForwardExperimentState = {
-  receiptVersion: 'tempo-forward-v2';
+  receiptVersion: 'keel-forward-v3';
   id: string;
   streamId: string;
   startedAt: string;
@@ -454,7 +616,7 @@ export function createForwardExperiment(input: {
   raw(input.requestedInputRaw);
   if (BigInt(input.requestedInputRaw) <= 0n) throw new Error('requested input must be positive');
   if (!Number.isInteger(input.inputDecimals) || !Number.isInteger(input.outputDecimals) || input.inputDecimals < 0 || input.outputDecimals < 0) throw new Error('token decimals are required');
-  return { receiptVersion: 'tempo-forward-v2', id: input.id, streamId: input.streamId || `stream_${input.id}`, startedAt: input.startedAt, scheduledAt: input.scheduledAt || new Date(isoMs(input.startedAt) + 60_000).toISOString(), deadlineAt: input.deadlineAt, requestedNotionalUsdE12: input.requestedNotionalUsdE12, requestedInputRaw: input.requestedInputRaw, inputMint: input.inputMint, outputMint: input.outputMint, inputDecimals: input.inputDecimals, outputDecimals: input.outputDecimals, observations: [], policies: [freshPolicy('immediate', input.requestedInputRaw), freshPolicy('scheduled', input.requestedInputRaw), freshPolicy('liquidity-aware', input.requestedInputRaw)], finalOutcomeAt: null, finalOutcomePricesByMint: null, lifecycleStatus: 'awaiting-observation' };
+  return { receiptVersion: 'keel-forward-v3', id: input.id, streamId: input.streamId || `stream_${input.id}`, startedAt: input.startedAt, scheduledAt: input.scheduledAt || new Date(isoMs(input.startedAt) + 60_000).toISOString(), deadlineAt: input.deadlineAt, requestedNotionalUsdE12: input.requestedNotionalUsdE12, requestedInputRaw: input.requestedInputRaw, inputMint: input.inputMint, outputMint: input.outputMint, inputDecimals: input.inputDecimals, outputDecimals: input.outputDecimals, observations: [], policies: [freshPolicy('immediate', input.requestedInputRaw), freshPolicy('scheduled', input.requestedInputRaw), freshPolicy('liquidity-aware', input.requestedInputRaw)], finalOutcomeAt: null, finalOutcomePricesByMint: null, lifecycleStatus: 'awaiting-observation' };
 }
 
 function updatePolicyFromObservation(state: ForwardExperimentState, policy: ForwardPolicyState, observation: ForwardObservation) {

@@ -41,19 +41,19 @@ const experiment = {
   },
 };
 const start = await call('/v1/experiments', { method: 'POST', headers: { ...auth, 'idempotency-key': `smoke-start-${Date.now()}` }, body: JSON.stringify(experiment) });
-if (!start.authoritative || start.state?.observations?.length !== 1) throw new Error('TEMPO start did not persist one authoritative observation');
+if (!start.authoritative || start.state?.observations?.length !== 1) throw new Error('forward start did not persist one authoritative observation');
 
 // Jupiter observations are cached briefly to protect the zero-budget deployment.
 // Waiting beyond that TTL proves the later observation is genuinely timestamped.
 await new Promise((resolve) => setTimeout(resolve, 6_000));
 const observe = await call('/v1/experiments', { method: 'POST', headers: { ...auth, 'idempotency-key': `smoke-observe-${Date.now()}` }, body: JSON.stringify({ action: 'observe', experimentId: start.id }) });
-if (observe.state?.observations?.length !== 2) throw new Error('TEMPO observe did not append a later observation');
-if (new Set(observe.state.policies.map((policy) => policy.fillObservationSequence)).size < 2) throw new Error('TEMPO policies did not retain independent fill observations');
+if (observe.state?.observations?.length !== 2) throw new Error('forward observe did not append a later observation');
+if (new Set(observe.state.policies.map((policy) => policy.fillObservationSequence)).size < 2) throw new Error('forward policies did not retain independent fill observations');
 
 const outcome = await call('/v1/experiments', { method: 'POST', headers: { ...auth, 'idempotency-key': `smoke-outcome-${Date.now()}` }, body: JSON.stringify({ action: 'outcome', experimentId: start.id }) });
-if (outcome.state?.lifecycleStatus !== 'outcome-evaluated') throw new Error('TEMPO outcome was not evaluated');
+if (outcome.state?.lifecycleStatus !== 'outcome-evaluated') throw new Error('forward outcome was not evaluated');
 const replay = await call(`/v1/receipts/${encodeURIComponent(start.receiptId)}/replay`, { headers: { authorization: auth.authorization } });
-if (!replay.matchesPolicyState) throw new Error('authoritative receipt replay diverged from persisted policy state');
+if (!replay.matchesPolicyState || replay.integrityMatches !== true) throw new Error('authoritative receipt replay or integrity verification failed');
 
 console.log(JSON.stringify({
   ok: true,
@@ -62,5 +62,6 @@ console.log(JSON.stringify({
   observations: outcome.state.observations.length,
   policyStatuses: outcome.state.policies.map((policy) => ({ id: policy.id, status: policy.status, completionPct: policy.completionPct, costStatus: policy.costStatus })),
   replayMatches: replay.matchesPolicyState,
+  integrityMatches: replay.integrityMatches,
   marketSource: markets.source,
 }, null, 2));

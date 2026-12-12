@@ -109,6 +109,62 @@ export async function fetchPoolActivity(address: string) {
   return { trades: read(trades).slice(0, 100), liquidityEvents: read(liquidityEvents).slice(0, 100), availability: { trades: trades.status === 'fulfilled', liquidityEvents: liquidityEvents.status === 'fulfilled' } };
 }
 
+export type CoinGeckoCapability<T> = { status: 'observed'; observedAt: string; data: T } | { status: 'unavailable'; observedAt: string; reason: string };
+
+async function capability<T>(load: () => Promise<T>): Promise<CoinGeckoCapability<T>> {
+  const observedAt = new Date().toISOString();
+  try { return { status: 'observed', observedAt, data: await load() }; } catch (error) { return { status: 'unavailable', observedAt, reason: String(error).slice(0, 180) }; }
+}
+
+/**
+ * CoinGecko Onchain token metadata is intentionally returned as a capability
+ * result. Missing security or holder data is not treated as a safe value.
+ */
+export async function fetchTokenSecurity(mint: string): Promise<CoinGeckoCapability<JsonRecord>> {
+  return capability(async () => {
+    const body = await jsonFetch(`${onchainBase()}/networks/solana/tokens/${encodeURIComponent(mint)}/info`, cgHeaders());
+    const attrs = body.data?.attributes;
+    if (!attrs || typeof attrs !== 'object') throw new Error('token security metadata unavailable');
+    return { mint, trustScore: attrs.trust_score ?? null, holderCount: attrs.holders?.count ?? null, holderConcentration: attrs.holders?.distribution_percentage ?? null, mintAuthority: attrs.mint_authority ?? null, freezeAuthority: attrs.freeze_authority ?? null, honeypot: attrs.is_honeypot ?? null, raw: attrs };
+  });
+}
+
+/**
+ * Analyst pool discovery is optional by entitlement and endpoint availability.
+ * The response remains typed as unavailable when the account cannot access it.
+ */
+export async function fetchPoolMegafilter(params: { minLiquidityUsd?: number; minVolumeUsd24h?: number; page?: number } = {}): Promise<CoinGeckoCapability<PoolObservation[]>> {
+  return capability(async () => {
+    const query = new URLSearchParams({ page: String(params.page || 1) });
+    if (params.minLiquidityUsd !== undefined) query.set('min_liquidity_usd', String(params.minLiquidityUsd));
+    if (params.minVolumeUsd24h !== undefined) query.set('min_volume_usd_24h', String(params.minVolumeUsd24h));
+    const body = await jsonFetch(`${onchainBase()}/networks/solana/pools/megafilter?${query}`, cgHeaders());
+    if (!Array.isArray(body.data)) throw new Error('CoinGecko pool megafilter unavailable');
+    return body.data.map(normalisePool).filter((pool) => pool.address);
+  });
+}
+
+export type DerivativesObservation = { market: string; symbol: string | null; indexId: string | null; priceUsd: number | null; indexPriceUsd: number | null; fundingRate: number | null; openInterestUsd: number | null; volume24hUsd: number | null };
+
+export async function fetchDerivativesIntelligence(): Promise<CoinGeckoCapability<DerivativesObservation[]>> {
+  return capability(async () => {
+    const body = await jsonFetch(`${restBase()}/derivatives?include_tickers=unexpired`, cgHeaders());
+    if (!Array.isArray(body)) throw new Error('CoinGecko derivatives unavailable');
+    return body.flatMap((row: JsonRecord) => Array.isArray(row.tickers) ? row.tickers.map((ticker: JsonRecord) => ({ market: String(row.name || row.id || 'unknown'), symbol: ticker.symbol || null, indexId: ticker.index_id || null, priceUsd: numberOrNull(ticker.last), indexPriceUsd: numberOrNull(ticker.index), fundingRate: numberOrNull(ticker.funding_rate), openInterestUsd: numberOrNull(ticker.open_interest), volume24hUsd: numberOrNull(ticker.volume_24h) })) : []).slice(0, 500);
+  });
+}
+
+/** Wallet history is only enabled when CoinGecko has provisioned the account-specific route. */
+export async function fetchWalletHistoryCapability(wallet: string): Promise<CoinGeckoCapability<JsonRecord[]>> {
+  const configuredBase = process.env.COINGECKO_WALLET_HISTORY_BASE_URL;
+  if (!configuredBase) return { status: 'unavailable', observedAt: new Date().toISOString(), reason: 'wallet-history-entitlement-not-configured' };
+  return capability(async () => {
+    const body = await jsonFetch(`${configuredBase.replace(/\/$/, '')}/${encodeURIComponent(wallet)}`, cgHeaders());
+    if (!Array.isArray(body.data)) throw new Error('CoinGecko wallet history unavailable');
+    return body.data;
+  });
+}
+
 export async function fetchHistoricalSeries(id: string, days = 365) {
   const body = await jsonFetch(`${restBase()}/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${Math.min(3650, Math.max(30, days))}&interval=daily`, cgHeaders());
   return Array.isArray(body.prices) ? body.prices.map((row: unknown[]) => ({ timestamp: Number(row[0]), priceUsd: Number(row[1]) })).filter((row: { timestamp: number; priceUsd: number }) => Number.isFinite(row.timestamp) && Number.isFinite(row.priceUsd) && row.priceUsd > 0) : [];

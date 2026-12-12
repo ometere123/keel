@@ -1,4 +1,4 @@
-import { appendForwardObservation, createForwardExperiment, decimalToScaled, evaluateDecision, recordForwardOutcome, replayForwardExperiment, type ForwardExperimentState, type ForwardObservation } from '../../packages/engine/src/index';
+import { appendForwardObservation, buildExecutionCapacityCurve, createForwardExperiment, decimalToScaled, evaluateDecision, recordForwardOutcome, replayForwardExperiment, type ForwardExperimentState, type ForwardObservation } from '../../packages/engine/src/index';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -8,6 +8,7 @@ interface D1Statement {
 
 interface D1Database {
   prepare(query: string): D1Statement;
+  batch?(statements: D1Statement[]): Promise<unknown[]>;
 }
 
 interface Env {
@@ -82,7 +83,13 @@ async function fetchCoinGeckoUncached(env: Env) {
     selectedPoolOhlcv = ohlcvBody.data?.attributes?.ohlcv_list || [];
     selectedPoolActivity = { tradeCount: tradesBody.data?.length || 0, liquidityEventCount: eventsBody.data?.length || 0, availability: { trades: tradesResponse.ok, liquidityEvents: eventsResponse.ok } };
   }
-  return { source: 'CoinGecko', mode: 'live', network: 'solana', observedAt: new Date().toISOString(), assets: Object.entries(body).map(([id, value]) => ({ id, symbol: names[id]?.[0] || id.toUpperCase(), name: names[id]?.[1] || id, priceUsd: value.usd ?? null, change24h: value.usd_24h_change ?? null })), attribution: 'Market observations provided by CoinGecko', coverage: { endpoint: 'simple/price + Onchain/GeckoTerminal', historicalOhlcv: true, mintKeyedDiscovery: true, liquidityEvents: Boolean(selectedPoolActivity && (selectedPoolActivity as { availability?: { liquidityEvents?: boolean } }).availability?.liquidityEvents) }, pools: pools.slice(0, 12), mintKeyedPools, selectedPool, selectedPoolOhlcv, selectedPoolActivity, validity: 'observation only; no execution implied' };
+  const analyst = await Promise.allSettled([
+    fetch(`${onchain}/networks/solana/pools/megafilter?page=1&min_liquidity_usd=1000&min_volume_usd_24h=100`, { headers }).then(async (response) => ({ status: response.ok ? 'observed' as const : 'unavailable' as const, data: response.ok ? await response.json() : null })),
+    fetch(`${onchain}/networks/solana/tokens/So11111111111111111111111111111111111111112/info`, { headers }).then(async (response) => ({ status: response.ok ? 'observed' as const : 'unavailable' as const, data: response.ok ? await response.json() : null })),
+    fetch(`${base}/derivatives?include_tickers=unexpired`, { headers }).then(async (response) => ({ status: response.ok ? 'observed' as const : 'unavailable' as const, data: response.ok ? await response.json() : null })),
+  ]);
+  const analystResult = (index: number) => analyst[index]?.status === 'fulfilled' ? analyst[index].value : { status: 'unavailable' as const, data: null };
+  return { source: 'CoinGecko', mode: 'live', network: 'solana', observedAt: new Date().toISOString(), assets: Object.entries(body).map(([id, value]) => ({ id, symbol: names[id]?.[0] || id.toUpperCase(), name: names[id]?.[1] || id, priceUsd: value.usd ?? null, change24h: value.usd_24h_change ?? null })), attribution: 'Market observations provided by CoinGecko', coverage: { endpoint: 'simple/price + Onchain/GeckoTerminal', historicalOhlcv: true, mintKeyedDiscovery: true, liquidityEvents: Boolean(selectedPoolActivity && (selectedPoolActivity as { availability?: { liquidityEvents?: boolean } }).availability?.liquidityEvents), analystMegafilter: analystResult(0).status === 'observed', tokenSecurity: analystResult(1).status === 'observed', derivatives: analystResult(2).status === 'observed' }, analyst: { megafilter: analystResult(0), solanaTokenInfo: analystResult(1), derivatives: analystResult(2) }, pools: pools.slice(0, 12), mintKeyedPools, selectedPool, selectedPoolOhlcv, selectedPoolActivity, validity: 'observation only; no execution implied' };
 }
 
 async function fetchCoinGecko(env: Env) {
@@ -107,10 +114,38 @@ async function fetchQuote(request: Request, env: Env) {
   return cachedProvider(key, 5_000, () => fetchQuoteUncached(request, env));
 }
 
+async function fetchHeliusSwapAudit(env: Env, wallet: string, limit: number) {
+  if (!env.HELIUS_API_KEY) throw new Error('helius_api_key_unavailable');
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) throw new Error('invalid_wallet_address');
+  const url = `https://api.helius.xyz/v0/addresses/${encodeURIComponent(wallet)}/transactions?api-key=${encodeURIComponent(env.HELIUS_API_KEY)}&limit=${Math.min(20, Math.max(1, limit))}`;
+  const response = await fetch(url, { headers: { accept: 'application/json' } });
+  const body = await response.json() as unknown;
+  if (!response.ok || !Array.isArray(body)) throw new Error(`Helius ${response.status}`);
+  return body.filter((transaction: any) => transaction?.type === 'SWAP' || transaction?.transactionError === null || Array.isArray(transaction?.tokenTransfers)).map((transaction: any) => ({ signature: transaction.signature || null, slot: transaction.slot || null, timestamp: transaction.timestamp ? new Date(Number(transaction.timestamp) * 1000).toISOString() : null, type: transaction.type || 'UNKNOWN', feeLamports: transaction.fee || null, nativeTransfers: Array.isArray(transaction.nativeTransfers) ? transaction.nativeTransfers.slice(0, 20) : [], tokenTransfers: Array.isArray(transaction.tokenTransfers) ? transaction.tokenTransfers.slice(0, 40) : [], transactionError: transaction.transactionError ?? null, source: 'Helius enhanced transaction observation', explorer: transaction.signature ? `https://solscan.io/tx/${transaction.signature}` : null }));
+}
+
 async function sha256(value: string) {
   const data = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
+}
+
+async function canonicalDigest(value: unknown) {
+  return sha256(canonicalJson(value));
+}
+
+async function runStatements(env: Env, statements: D1Statement[]) {
+  if (!env.DB) throw new Error('private_persistence_unavailable');
+  if (env.DB.batch) return env.DB.batch(statements);
+  const results: unknown[] = [];
+  for (const statement of statements) results.push(await statement.run());
+  return results;
 }
 
 function base64UrlBytes(value: string) {
@@ -243,38 +278,59 @@ async function providerObservation(request: Request, env: Env, state: ForwardExp
 
 async function findStream(env: Env, ownerKey: string, id: string) {
   if (!env.DB) return null;
-  const rows = await env.DB.prepare("SELECT s.id, s.receipt_id, s.state FROM experiment_streams s JOIN receipts r ON r.id = s.receipt_id WHERE (s.id = ? OR json_extract(s.state, '$.id') = ?) AND r.owner_key = ?").bind(id, id, ownerKey).all();
-  return rows.results?.[0] as { id: string; receipt_id: string; state: string } | undefined || null;
+  const rows = await env.DB.prepare("SELECT s.id, s.receipt_id, s.state, s.version FROM experiment_streams s JOIN receipts r ON r.id = s.receipt_id WHERE (s.id = ? OR json_extract(s.state, '$.id') = ?) AND r.owner_key = ?").bind(id, id, ownerKey).all();
+  return rows.results?.[0] as { id: string; receipt_id: string; state: string; version: number } | undefined || null;
 }
 
-async function persistLifecycle(env: Env, ownerKey: string, receiptId: string, state: ForwardExperimentState, payload: Record<string, unknown>, isNew: boolean) {
+async function persistLifecycle(env: Env, ownerKey: string, receiptId: string, state: ForwardExperimentState, payload: Record<string, unknown>, isNew: boolean, expectedVersion?: number) {
   if (!env.DB) throw new Error('private_persistence_unavailable');
   const now = new Date().toISOString();
-  const raw = JSON.stringify(payload);
+  const observationDigests = await Promise.all(state.observations.map(async (observation) => ({ sequence: observation.sequence, digest: await canonicalDigest(observation) })));
+  const stateDigest = await canonicalDigest(state);
+  const observationsDigest = await canonicalDigest(observationDigests);
+  const payloadDigest = await canonicalDigest(payload);
+  const integrity = { algorithm: 'SHA-256', canonicalization: 'sorted-json-v1', stateDigest, observationsDigest, payloadDigest };
+  const authoritativePayload = { ...payload, integrity };
+  const raw = JSON.stringify(authoritativePayload);
+  const statements: D1Statement[] = [];
   if (isNew) {
-    await env.DB.prepare('INSERT INTO receipts (id, owner_key, mode, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(receiptId, ownerKey, 'paper', raw, now, now).run();
-    await env.DB.prepare('INSERT INTO experiments (id, workspace_id, mode, payload, created_at) VALUES (?, ?, ?, ?, ?)').bind(state.id, ownerKey, 'paper', raw, now).run();
-    await env.DB.prepare('INSERT INTO experiment_streams (id, workspace_id, receipt_id, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(state.streamId, ownerKey, receiptId, JSON.stringify(state), now, now).run();
+    statements.push(env.DB.prepare('INSERT INTO receipts (id, owner_key, mode, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(receiptId, ownerKey, 'paper', raw, now, now));
+    statements.push(env.DB.prepare('INSERT INTO experiments (id, workspace_id, mode, payload, created_at) VALUES (?, ?, ?, ?, ?)').bind(state.id, ownerKey, 'paper', raw, now));
+    statements.push(env.DB.prepare('INSERT INTO experiment_streams (id, workspace_id, receipt_id, state, version, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').bind(state.streamId, ownerKey, receiptId, JSON.stringify(state), now, now));
   } else {
-    await env.DB.prepare('UPDATE receipts SET payload = ?, updated_at = ? WHERE id = ? AND owner_key = ?').bind(raw, now, receiptId, ownerKey).run();
-    await env.DB.prepare('UPDATE experiments SET payload = ? WHERE id = ? AND workspace_id = ?').bind(raw, state.id, ownerKey).run();
-    await env.DB.prepare('UPDATE experiment_streams SET state = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(state), now, state.streamId).run();
+    statements.push(env.DB.prepare('UPDATE receipts SET payload = ?, updated_at = ? WHERE id = ? AND owner_key = ?').bind(raw, now, receiptId, ownerKey));
+    statements.push(env.DB.prepare('UPDATE experiments SET payload = ? WHERE id = ? AND workspace_id = ?').bind(raw, state.id, ownerKey));
+    const streamUpdate = expectedVersion === undefined
+      ? env.DB.prepare('UPDATE experiment_streams SET state = ?, version = version + 1, updated_at = ? WHERE id = ?').bind(JSON.stringify(state), now, state.streamId)
+      : env.DB.prepare('UPDATE experiment_streams SET state = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?').bind(JSON.stringify(state), now, state.streamId, expectedVersion);
+    statements.push(streamUpdate);
   }
   const last = state.observations.at(-1);
   if (last) {
-    await env.DB.prepare('INSERT OR IGNORE INTO experiment_observations (stream_id, sequence, observed_at, payload, payload_digest, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(state.streamId, last.sequence, last.observedAt, JSON.stringify(last), await sha256(JSON.stringify(last)), now).run();
-    for (const policy of state.policies) await env.DB.prepare('INSERT OR IGNORE INTO experiment_policy_events (stream_id, policy_id, event_sequence, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(state.streamId, policy.id, last.sequence, policy.status, JSON.stringify(policy), now).run();
+    const lastDigest = observationDigests.find((item) => item.sequence === last.sequence)?.digest;
+    statements.push(env.DB.prepare('INSERT OR IGNORE INTO experiment_observations (stream_id, sequence, observed_at, payload, payload_digest, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(state.streamId, last.sequence, last.observedAt, JSON.stringify(last), lastDigest, now));
+    for (const policy of state.policies) statements.push(env.DB.prepare('INSERT OR IGNORE INTO experiment_policy_events (stream_id, policy_id, event_sequence, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(state.streamId, policy.id, last.sequence, policy.status, JSON.stringify(policy), now));
   }
+  statements.push(isNew
+    ? env.DB.prepare('INSERT INTO receipt_integrity (receipt_id, state_digest, observations_digest, payload_digest, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(receiptId, stateDigest, observationsDigest, payloadDigest, now, now)
+    : env.DB.prepare('UPDATE receipt_integrity SET state_digest = ?, observations_digest = ?, payload_digest = ?, updated_at = ? WHERE receipt_id = ?').bind(stateDigest, observationsDigest, payloadDigest, now, receiptId));
+  const results = await runStatements(env, statements);
+  if (!isNew && expectedVersion !== undefined) {
+    const streamResult = results[2] as { meta?: { changes?: number } } | undefined;
+    if (!streamResult?.meta?.changes) throw new Error('concurrent_update_retry');
+  }
+  return { payload: authoritativePayload, integrity };
 }
 
-async function savedIdempotency(env: Env, ownerKey: string, route: string, key: string) {
-  const rows = await env.DB?.prepare('SELECT response_status, response_payload FROM idempotency_keys WHERE owner_key = ? AND route = ? AND idempotency_key = ?').bind(ownerKey, route, key).all();
-  const row = rows?.results?.[0] as { response_status?: number; response_payload?: string } | undefined;
+async function savedIdempotency(env: Env, ownerKey: string, route: string, key: string, requestDigest?: string) {
+  const rows = await env.DB?.prepare('SELECT response_status, response_payload, request_digest FROM idempotency_keys WHERE owner_key = ? AND route = ? AND idempotency_key = ?').bind(ownerKey, route, key).all();
+  const row = rows?.results?.[0] as { response_status?: number; response_payload?: string; request_digest?: string } | undefined;
+  if (row?.request_digest && requestDigest && row.request_digest !== requestDigest) throw new Error('idempotency_key_payload_mismatch');
   return row?.response_status && row.response_payload ? { status: row.response_status, payload: JSON.parse(row.response_payload) } : null;
 }
 
-async function saveIdempotency(env: Env, ownerKey: string, route: string, key: string, status: number, payload: unknown) {
-  await env.DB?.prepare('INSERT OR IGNORE INTO idempotency_keys (owner_key, route, idempotency_key, response_status, response_payload, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(ownerKey, route, key, status, JSON.stringify(payload), new Date().toISOString()).run();
+async function saveIdempotency(env: Env, ownerKey: string, route: string, key: string, status: number, payload: unknown, requestDigest?: string) {
+  await env.DB?.prepare('INSERT OR IGNORE INTO idempotency_keys (owner_key, route, idempotency_key, request_digest, response_status, response_payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(ownerKey, route, key, requestDigest || null, status, JSON.stringify(payload), new Date().toISOString()).run();
 }
 
 function validateDecisionTicket(body: Record<string, unknown>) {
@@ -404,8 +460,28 @@ export default {
     if (url.pathname === '/v1/markets') {
       try { return json(await fetchCoinGecko(env), 200, origin); } catch (error) { return json({ source: 'CoinGecko', status: 'unavailable', message: 'No fresh observation; market-aware decisions are paused.', detail: safeError(error) }, 200, origin); }
     }
+    if (url.pathname === '/v1/audit/swaps' && request.method === 'GET') {
+      try {
+        const wallet = url.searchParams.get('wallet') || '';
+        const transactions = await fetchHeliusSwapAudit(env, wallet, Number(url.searchParams.get('limit') || 20));
+        return json({ source: 'Helius', mode: 'read-only-finalized-observation', wallet, transactions, benchmark: { status: 'not-run', note: 'Benchmark attribution requires timestamp-aligned CoinGecko asset observations and is never inferred from transaction metadata alone.' }, evidenceClass: 'confirmed-mainnet-observation; no transaction is submitted' }, 200, origin);
+      } catch (error) { return json({ source: 'Helius', status: 'unavailable', error: safeError(error), message: 'No finalized swap audit is available; no execution quality is inferred.' }, 200, origin); }
+    }
     if (url.pathname === '/v1/quotes') {
       try { return json(await fetchQuote(request, env), 200, origin); } catch (error) { return json({ source: 'Jupiter Swap V2', status: 'unavailable', message: 'No bounded quote; no paper fill is created.', detail: safeError(error) }, 200, origin); }
+    }
+    if (url.pathname === '/v1/execution/capacity' && request.method === 'GET') {
+      try {
+        const inputMint = url.searchParams.get('inputMint') || 'So11111111111111111111111111111111111111112';
+        const outputMint = url.searchParams.get('outputMint') || 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+        const amounts = [...new Set((url.searchParams.get('amounts') || '100000000,500000000,1000000000').split(',').map((amount) => amount.trim()).filter((amount) => /^\d+$/.test(amount) && BigInt(amount) > 0n))].slice(0, 8);
+        if (!amounts.length) return json({ error: 'positive_raw_amounts_required' }, 400, origin);
+        const [markets, ...quotes] = await Promise.all([fetchCoinGecko(env), ...amounts.map((amount) => fetchQuote(new Request(`${url.origin}/v1/quotes?inputMint=${encodeURIComponent(inputMint)}&outputMint=${encodeURIComponent(outputMint)}&amount=${amount}`), env))]);
+        const inputPrice = tokenPrice(markets, inputMint);
+        const inputDecimals = inputMint === 'So11111111111111111111111111111111111111112' ? 9 : inputMint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ? 6 : null;
+        const curve = buildExecutionCapacityCurve({ inputMint, outputMint, quotes: quotes.map((quote) => ({ quoteId: `${quote.inputAmountRaw}:${quote.outAmountRaw}`, inputMint: String(quote.inputMint), outputMint: String(quote.outputMint), inputAmountRaw: String(quote.inputAmountRaw), outputAmountRaw: quote.outAmountRaw ? String(quote.outAmountRaw) : null, notionalUsd: inputPrice !== null && inputDecimals !== null ? Number(BigInt(String(quote.inputAmountRaw))) / 10 ** inputDecimals * inputPrice : null, observedAt: String(quote.observedAt), priceImpactPct: quote.priceImpactPct === null || quote.priceImpactPct === undefined ? null : Number(quote.priceImpactPct), routeFeeUsd: routeFeesE12(quote, inputPrice) === null ? null : Number(BigInt(routeFeesE12(quote, inputPrice) as string)) / 1e12, networkFeeUsd: null })) });
+        return json({ source: 'Jupiter Swap V2 + CoinGecko', mode: 'quote-only', observedAt: new Date().toISOString(), curve, quotes, attribution: 'CoinGecko market observations and Jupiter size-specific bounded quotes; no fills claimed.' }, 200, origin);
+      } catch (error) { return json({ source: 'Jupiter Swap V2 + CoinGecko', status: 'unavailable', error: safeError(error), message: 'Capacity curve unavailable; no size is treated as executable.' }, 200, origin); }
     }
     if (url.pathname === '/v1/decisions' && request.method === 'POST') {
       const ownerKey = await sessionOwner(request, env);
@@ -414,7 +490,9 @@ export default {
       let body: Record<string, unknown>;
       try { body = await readJsonBounded(request); } catch { return json({ error: 'invalid_json' }, 400, origin); }
       const idempotencyKey = request.headers.get('idempotency-key') || (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : crypto.randomUUID());
-      const previous = await savedIdempotency(env, ownerKey, 'decisions', idempotencyKey);
+      const requestDigest = await canonicalDigest(body);
+      let previous: { status: number; payload: unknown } | null = null;
+      try { previous = await savedIdempotency(env, ownerKey, 'decisions', idempotencyKey, requestDigest); } catch (error) { return json({ error: 'idempotency_key_payload_mismatch', detail: safeError(error) }, 409, origin); }
       if (previous) return json(previous.payload, previous.status, origin);
       try {
         const ticket = validateDecisionTicket(body);
@@ -434,7 +512,7 @@ export default {
         await env.DB?.prepare('INSERT INTO decisions (id, workspace_id, mode, objective, horizon_days, policy_version, observation_ids, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(decisionId, ownerKey, 'live-intelligence', objective, ticket.horizonDays, result.version, JSON.stringify(Object.keys(ticket.observations.quoteActions as Record<string, unknown>)), JSON.stringify(payload), now).run();
         await env.DB?.prepare('INSERT INTO receipts (id, owner_key, mode, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(receiptId, ownerKey, 'live-intelligence', JSON.stringify(payload), now, now).run();
         const response = { decisionId, receiptId, mode: 'live-intelligence', authoritative: true, calculationVersion: result.version, result, persisted: Boolean(env.DB), createdAt: now };
-        await saveIdempotency(env, ownerKey, 'decisions', idempotencyKey, 201, response);
+        await saveIdempotency(env, ownerKey, 'decisions', idempotencyKey, 201, response, requestDigest);
         return json(response, 201, origin);
       } catch (error) { return json({ error: 'decision_ticket_rejected', detail: safeError(error) }, 400, origin); }
     }
@@ -469,7 +547,9 @@ export default {
       try { body = await readJsonBounded(request); } catch (error) { return json({ error: safeError(error) === 'Error: payload_too_large' ? 'payload_too_large' : 'invalid_json' }, 400, origin); }
       const action = typeof body.action === 'string' ? body.action : 'legacy';
       const idempotencyKey = request.headers.get('idempotency-key') || (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : `${action}:${String(body.receiptId || body.id || crypto.randomUUID())}`);
-      const previous = await savedIdempotency(env, ownerKey, 'experiments', idempotencyKey);
+      const requestDigest = await canonicalDigest(body);
+      let previous: { status: number; payload: unknown } | null = null;
+      try { previous = await savedIdempotency(env, ownerKey, 'experiments', idempotencyKey, requestDigest); } catch (error) { return json({ error: 'idempotency_key_payload_mismatch', detail: safeError(error) }, 409, origin); }
       if (previous) return json(previous.payload, previous.status, origin);
       if (action === 'legacy') {
         const id = typeof body.receiptId === 'string' && body.receiptId.length >= 8 ? body.receiptId : typeof body.id === 'string' && body.id.length >= 8 ? body.id : crypto.randomUUID();
@@ -481,8 +561,8 @@ export default {
           await env.DB?.prepare('INSERT OR IGNORE INTO receipts (id, owner_key, mode, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, ownerKey, 'paper', JSON.stringify({ receiptVersion: 'legacy-unvalidated', payload: rawPayload }), now, now).run();
           await env.DB?.prepare('INSERT OR IGNORE INTO experiments (id, workspace_id, mode, payload, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, ownerKey, 'paper', rawPayload, now).run();
         } catch (error) { return json({ error: 'persistence_failed', detail: safeError(error) }, 500, origin); }
-        const response = { id, receiptId: id, mode: 'paper', persisted: Boolean(env.DB), createdAt: now, state: 'legacy-unvalidated', authoritative: false, next: 'Use action=start with the TEMPO lifecycle contract.' };
-        await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 201, response);
+        const response = { id, receiptId: id, mode: 'paper', persisted: Boolean(env.DB), createdAt: now, state: 'legacy-unvalidated', authoritative: false, next: 'Use action=start with the forward paper lifecycle contract.' };
+        await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 201, response, requestDigest);
         return json(response, 201, origin);
       }
       try {
@@ -505,9 +585,9 @@ export default {
           }
           const next = appendForwardObservation(state, provider.observation);
           const payload = { receiptVersion: next.receiptVersion, authoritative: true, source: 'server-validated', calculationVersion: next.receiptVersion, state: next, provider: { market: provider.markets, quote: provider.quote } };
-          await persistLifecycle(env, ownerKey, receiptId, next, payload, true);
-          const response = { id: next.id, receiptId, streamId: next.streamId, mode: 'paper', state: next, provider: payload.provider, authoritative: true, persisted: true };
-          await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 201, response);
+          const persisted = await persistLifecycle(env, ownerKey, receiptId, next, payload, true);
+          const response = { id: next.id, receiptId, streamId: next.streamId, mode: 'paper', state: next, provider: payload.provider, integrity: persisted.integrity, authoritative: true, persisted: true };
+          await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 201, response, requestDigest);
           return json(response, 201, origin);
         }
         if (action === 'observe' || action === 'outcome') {
@@ -519,9 +599,9 @@ export default {
             const provider = await providerObservation(request, env, state);
             state = appendForwardObservation(state, provider.observation);
             const payload = { receiptVersion: state.receiptVersion, authoritative: true, source: 'server-validated', calculationVersion: state.receiptVersion, state, provider: { market: provider.markets, quote: provider.quote } };
-            await persistLifecycle(env, ownerKey, stream.receipt_id, state, payload, false);
-            const response = { id: state.id, receiptId: stream.receipt_id, streamId: state.streamId, mode: 'paper', state, provider: payload.provider, authoritative: true, persisted: true };
-            await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 200, response);
+            const persisted = await persistLifecycle(env, ownerKey, stream.receipt_id, state, payload, false, stream.version);
+            const response = { id: state.id, receiptId: stream.receipt_id, streamId: state.streamId, mode: 'paper', state, provider: payload.provider, integrity: persisted.integrity, authoritative: true, persisted: true };
+            await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 200, response, requestDigest);
             return json(response, 200, origin);
           }
           const markets = await fetchCoinGecko(env);
@@ -531,9 +611,9 @@ export default {
           if (outputPrice !== null) pricesByMint[state.outputMint] = outputPrice;
           state = recordForwardOutcome(state, { markedAt: new Date().toISOString(), pricesByMint });
           const payload = { receiptVersion: state.receiptVersion, authoritative: true, source: 'server-validated', calculationVersion: state.receiptVersion, state, provider: { market: markets } };
-          await persistLifecycle(env, ownerKey, stream.receipt_id, state, payload, false);
-          const response = { id: state.id, receiptId: stream.receipt_id, streamId: state.streamId, mode: 'paper', state, provider: payload.provider, authoritative: true, persisted: true };
-          await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 200, response);
+          const persisted = await persistLifecycle(env, ownerKey, stream.receipt_id, state, payload, false, stream.version);
+          const response = { id: state.id, receiptId: stream.receipt_id, streamId: state.streamId, mode: 'paper', state, provider: payload.provider, integrity: persisted.integrity, authoritative: true, persisted: true };
+          await saveIdempotency(env, ownerKey, 'experiments', idempotencyKey, 200, response, requestDigest);
           return json(response, 200, origin);
         }
         return json({ error: 'unsupported_experiment_action' }, 400, origin);
@@ -553,11 +633,18 @@ export default {
       const rows = await env.DB?.prepare('SELECT id, payload, created_at, updated_at FROM receipts WHERE id = ? AND owner_key = ?').bind(id, ownerKey).all();
       const row = rows?.results?.[0] as { id: string; payload: string; created_at: string; updated_at: string } | undefined;
       if (!row) return json({ error: 'receipt_not_found' }, 404, origin);
-      const payload = JSON.parse(row.payload) as { state?: ForwardExperimentState; receiptVersion?: string };
-      if (!payload.state || payload.receiptVersion !== 'tempo-forward-v2') return json({ error: 'receipt_not_replayable', receiptVersion: payload.receiptVersion || 'unknown' }, 422, origin);
+      const payload = JSON.parse(row.payload) as { state?: ForwardExperimentState; receiptVersion?: string; integrity?: { algorithm?: string; canonicalization?: string; stateDigest?: string; observationsDigest?: string; payloadDigest?: string } };
+      if (!payload.state || payload.receiptVersion !== 'keel-forward-v3') return json({ error: 'receipt_not_replayable', receiptVersion: payload.receiptVersion || 'unknown' }, 422, origin);
+      const integrityRows = await env.DB?.prepare('SELECT state_digest, observations_digest, payload_digest FROM receipt_integrity WHERE receipt_id = ?').bind(row.id).all();
+      const storedIntegrity = integrityRows?.results?.[0] as { state_digest?: string; observations_digest?: string; payload_digest?: string } | undefined;
+      const observationRows = await env.DB?.prepare('SELECT sequence, payload_digest FROM experiment_observations WHERE stream_id = ? ORDER BY sequence ASC').bind(payload.state.streamId).all();
+      const observationDigests = (observationRows?.results || []).map((item) => ({ sequence: Number((item as { sequence?: number }).sequence), digest: String((item as { payload_digest?: string }).payload_digest || '') }));
+      const { integrity: _integrity, ...payloadWithoutIntegrity } = payload;
+      const computedIntegrity = { stateDigest: await canonicalDigest(payload.state), observationsDigest: await canonicalDigest(observationDigests), payloadDigest: await canonicalDigest(payloadWithoutIntegrity) };
+      const integrityMatches = Boolean(payload.integrity && storedIntegrity && payload.integrity.stateDigest === computedIntegrity.stateDigest && payload.integrity.observationsDigest === computedIntegrity.observationsDigest && payload.integrity.payloadDigest === computedIntegrity.payloadDigest && storedIntegrity.state_digest === computedIntegrity.stateDigest && storedIntegrity.observations_digest === computedIntegrity.observationsDigest && storedIntegrity.payload_digest === computedIntegrity.payloadDigest);
       let replayed: ForwardExperimentState;
       try { replayed = replayForwardExperiment(payload.state); } catch (error) { return json({ error: 'receipt_replay_failed', detail: safeError(error) }, 422, origin); }
-      return json({ receiptId: row.id, receiptVersion: payload.receiptVersion, replayed, matchesPolicyState: JSON.stringify(replayed.policies) === JSON.stringify(payload.state.policies), createdAt: row.created_at, updatedAt: row.updated_at }, 200, origin);
+      return json({ receiptId: row.id, receiptVersion: payload.receiptVersion, replayed, matchesPolicyState: JSON.stringify(replayed.policies) === JSON.stringify(payload.state.policies), integrityMatches, createdAt: row.created_at, updatedAt: row.updated_at }, 200, origin);
     }
     if (url.pathname.startsWith('/v1/receipts/') && request.method === 'GET') {
       const ownerKey = await sessionOwner(request, env);

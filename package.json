@@ -22,10 +22,11 @@
     "test:isolation": "node scripts/check-isolation.mjs",
     "test:e2e": "node scripts/smoke-local.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
+    "secret-scan": "node scripts/secret-scan.mjs",
     "smoke:production": "node scripts/smoke-production.mjs",
     "smoke:worker": "node scripts/smoke-worker.mjs",
     "smoke:worker:lifecycle": "node scripts/smoke-worker-lifecycle.mjs",
-    "build:worker": "wrangler deploy --config apps/api/wrangler.jsonc --dry-run --outdir=dist-worker",
+    "build:worker": "wrangler deploy apps/api/worker.ts --config apps/api/wrangler.jsonc --dry-run --outfile=dist-worker/worker.js",
     "dev:worker": "wrangler dev apps/api/worker.ts --local --persist-to=.wrangler",
     "format": "prettier --write ."
   },

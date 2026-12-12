@@ -1,6 +1,6 @@
 # KEEL build progress
 
-Updated 2026-12-10.
+Updated 2026-12-12.
 
 ## Complete in this build
 
@@ -13,7 +13,7 @@ Updated 2026-12-10.
 - Restructured the frontend into native App Router routes with a product-only landing page, shared workspace provider/layout, direct URL support and persistent browser context.
 - Corrected hedge sign/selection and objective accounting, percentage-based price impact, no-false-fill completion, unknown fee/reward states, mint-keyed CoinGecko discovery and server-side CoinGecko ablation.
 - Added private D1 workspace sessions, workspace-scoped receipts, bounded/idempotent paper writes, activity authorization and per-route rate limits.
-- Completed the persistent TEMPO forward lifecycle: exact raw-amount validation, independent policy inventories, later timestamped observations, modeled fills, deadline/residual/completion accounting, subsequent marks and deterministic receipt replay.
+- Completed the persistent forward lifecycle: exact raw-amount validation, independent policy inventories, later timestamped observations, modeled fills, deadline/residual/completion accounting, subsequent marks and deterministic receipt replay.
 - Removed unrelated quote reuse from decision and migration paths; unknown network fees, route fees, position fees, cost basis, liquidity and risk remain explicit unknowns rather than zero.
 - Bound Orca observations to pool and token mint identities and exposed explicit cost-basis, LP-vs-hold and migration gates when the evidence is insufficient.
 - Added Privy JWT verification, session expiry/revocation, wallet ownership challenges, D1 idempotency keys and durable observation/policy event tables.
@@ -28,11 +28,10 @@ Updated 2026-12-10.
 - The deployed Worker reports live CoinGecko assets, 12 discovered pools, 90 OHLCV rows and quote-only gates; the liquidity-events endpoint is surfaced as unavailable when the provider does not publish events for the selected pool.
 - The local decision smoke returns `mode: live-intelligence`, a selected historical hedge, 12 liquidation scenarios and an explicit pool-fee data gate when fee percentages are absent.
 - The current Chart design is preserved for the workspace, and `/` is a dedicated product introduction rather than a redirect. Production browser smoke passed direct loads and navigation for `/`, all eight workspace routes, desktop (1440px), tablet (1024px) and mobile (390px), with no horizontal overflow; refreshed evidence is in `docs/screenshots/`.
-- Final runtime source is pushed to `main` at `599f5559e434c156180886fc0c8b6ef0d5863040`.
-- Final Vercel deployment `dpl_7DPV2xG5DnjoNkqkKApKQTUFjr98` is `READY`, aliases `https://keel-capital-decision-lab.vercel.app`, and is tied to commit `63fced66bdd649c441a05732f1b22b06031255dd`.
+- The previous verified runtime source is pushed to `main` at `40998b1eb52805d62916afe3d843aeac478f92be`; this document will be refreshed with the post-integrity-release SHA and deployment identifiers after final verification.
 - Final Worker deployment version is `9fed674f6e4740eea673292097d0dfce` (script tag `7551beae5bee448aaff6bb80cb8e05c3`) at `https://keel-capital-api.delealufejoel.workers.dev`; health confirms paper mode and all mainnet-send gates off.
-- Final Worker lifecycle smoke receipt `receipt_smoke-forward-1796928027243` proved CoinGecko-backed two-observation TEMPO persistence, three independent policy outcomes, unknown execution costs and `replayMatches: true`.
+- The latest verified Worker lifecycle smoke receipt `receipt_smoke-forward-1796928383120` proved CoinGecko-backed two-observation persistence, three independent policy outcomes, unknown execution costs and `replayMatches: true`; the post-migration run will additionally verify `integrityMatches`.
 
 ## Not silently claimed
 
-- Live mainnet settlement, autonomous orders, production Phoenix perps, nonzero local fee payout, exact arbitrary-wallet Orca lifecycle and Nigerian eligibility.
+- Live mainnet settlement, autonomous orders, production perpetuals, nonzero local fee payout, exact arbitrary-wallet cost basis and regional eligibility.

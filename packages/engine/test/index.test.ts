@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendForwardObservation, assertEquityConservation, assertSwapConservation, assertUniqueLedgerComponentIds, compareLpWithHold, createForwardExperiment, createPaperRun, decimalToScaled, evaluateDecision, executionCostDetailedUsdE12, executionCostUsdE12, fitOutOfSampleProxyHedge, hedgeLiquidationStress, perpetualEquityUsdE12, recordForwardOutcome, replayForwardExperiment, tokenValueUsdE12, valueTokenLots, valueTokenLotsDetailed } from '../src/index';
+import { appendForwardObservation, assertEquityConservation, assertSwapConservation, assertUniqueLedgerComponentIds, buildExecutionCapacityCurve, capitalMovementHurdle, compareLpWithHold, createForwardExperiment, createPaperRun, decimalToScaled, evaluateCapitalFrontier, evaluateDecision, evaluateScenario, evaluateScenarioDetailed, executionCostDetailedUsdE12, executionCostUsdE12, fitOutOfSampleProxyHedge, hedgeLiquidationStress, perpetualEquityDetailedUsdE12, perpetualEquityUsdE12, recordForwardOutcome, replayForwardExperiment, tokenValueUsdE12, valueTokenLots, valueTokenLotsDetailed } from '../src/index';
 
 describe('KEEL integer ledger', () => {
   it('scales decimal values without floating point', () => {
@@ -27,7 +27,8 @@ describe('KEEL integer ledger', () => {
     expect(run.policies.map((policy) => policy.completedPct)).toEqual([0, 0, 0]);
   });
   it('treats Jupiter price impact as a percentage, not basis points', () => {
-    expect(executionCostUsdE12({ notionalUsd: 100, priceImpactPct: 1 })).toBe(1_000_000_000_000n);
+    expect(executionCostUsdE12({ notionalUsd: 100, priceImpactPct: 1, routeFeeUsd: 0, networkFeeUsd: 0 })).toBe(1_000_000_000_000n);
+    expect(() => executionCostUsdE12({ notionalUsd: 100, priceImpactPct: 1 })).toThrow(/unknown/);
   });
   it('returns a unified decision comparison', () => {
     const result = evaluateDecision({ startingEquityUsdE12: '5000000', migrationCostUsdE12: '4500', dailyFeeDeltaUsdE12: '900', hedgeCostUsdE12: '1200', hedgeDownsideOffsetUsdE12: '5000', horizonDays: 5 });
@@ -62,6 +63,35 @@ describe('KEEL integer ledger', () => {
     expect(executionCostDetailedUsdE12({ notionalUsd: 100, priceImpactPct: 1, routeFeeUsd: 0.2, networkFeeUsd: null }).costUsdE12).toBeNull();
     expect(compareLpWithHold({ initialDeposits: [{ mint: 'A', decimals: 6, raw: '1000000' }], currentPosition: [{ mint: 'A', decimals: 6, principalRaw: '1000000', feeStatus: 'zero', rewardStatus: 'zero' }], collectedFees: [], pricesByMint: { A: '1' } }).lpVsHoldAfterNetworkCostsUsdE12).toBeNull();
     expect(evaluateDecision({ startingEquityUsdE12: decimalToScaled('100').toString(), migrationCostUsdE12: null, dailyFeeDeltaUsdE12: null, hedgeCostUsdE12: null, hedgeDownsideOffsetUsdE12: null, horizonDays: 1 }).alternatives.find((item) => item.id === 'stay')?.downsideUsd).toBeNull();
+  });
+  it('keeps incomplete scenario and perp evidence typed instead of defaulting to zero', () => {
+    expect(perpetualEquityDetailedUsdE12({ collateralUsdE12: '1000', unrealizedPnlUsdE12: null, fundingOwedUsdE12: '0', unsettledFeesUsdE12: '0' })).toEqual({ equityUsdE12: null, status: 'insufficient-evidence', unknownFields: ['unrealizedPnlUsdE12'] });
+    expect(evaluateScenarioDetailed({ name: 'missing-fill', startingEquityUsdE12: '1000', realizedPnlUsdE12: null, executionCostUsdE12: '0', fundingPaidUsdE12: '0', withdrawalCostUsdE12: '0', migrationCostUsdE12: '0' }).status).toBe('insufficient-evidence');
+    expect(() => evaluateScenario({ name: 'missing-fill', startingEquityUsdE12: '1000', realizedPnlUsdE12: null, executionCostUsdE12: '0', fundingPaidUsdE12: '0', withdrawalCostUsdE12: '0', migrationCostUsdE12: '0' })).toThrow(/unknown/);
+  });
+  it('calculates movement hurdles and rejects benefit that cannot repay cost', () => {
+    expect(capitalMovementHurdle({ transitionCostUsdE12: '300', ongoingCostUsdE12: '50', expectedIncrementalBenefitUsdE12: '349', expectedIncrementalBenefitPerDayUsdE12: '10', horizonDays: 30 }).status).toBe('reject');
+    expect(capitalMovementHurdle({ transitionCostUsdE12: '300', ongoingCostUsdE12: '50', expectedIncrementalBenefitUsdE12: '350', expectedIncrementalBenefitPerDayUsdE12: '10', horizonDays: 30 }).breakEvenDays).toBe(35);
+    expect(capitalMovementHurdle({ transitionCostUsdE12: null, ongoingCostUsdE12: '0', expectedIncrementalBenefitUsdE12: '100', horizonDays: 5 }).status).toBe('insufficient-evidence');
+  });
+  it('evaluates a common-capital frontier and marks dominated alternatives', () => {
+    const inventory = { SOL: '1000000000', USDC: '100000000' };
+    const frontier = evaluateCapitalFrontier({ startingCapitalUsdE12: decimalToScaled('100').toString(), startingInventoryByMint: inventory, horizonDays: 5, objective: 'risk-adjusted-capital', alternatives: [
+      { id: 'stay', label: 'Stay', action: 'stay', allocationBps: 10000, startingInventoryByMint: inventory, expectedBenefitUsdE12: '0', transitionCostUsdE12: '0', ongoingCostUsdE12: '0', downsideUsdE12: '200', riskReductionUsdE12: '0', liquidityReleaseUsdE12: '0', evidenceStatus: 'observed' },
+      { id: 'partial', label: 'Partial', action: 'reduce', allocationBps: 5000, startingInventoryByMint: inventory, expectedBenefitUsdE12: '120', transitionCostUsdE12: '20', ongoingCostUsdE12: '0', downsideUsdE12: '80', riskReductionUsdE12: '120', liquidityReleaseUsdE12: '40', evidenceStatus: 'modeled' },
+      { id: 'full', label: 'Full', action: 'reduce', allocationBps: 10000, startingInventoryByMint: inventory, expectedBenefitUsdE12: '100', transitionCostUsdE12: '20', ongoingCostUsdE12: '0', downsideUsdE12: '80', riskReductionUsdE12: '120', liquidityReleaseUsdE12: '40', evidenceStatus: 'modeled' },
+    ] });
+    expect(frontier.selectedId).toBe('partial');
+    expect(frontier.alternatives.find((item) => item.id === 'full')?.dominatedBy).toEqual(['partial']);
+  });
+  it('builds size-specific execution capacity without reusing a quote', () => {
+    const curve = buildExecutionCapacityCurve({ inputMint: 'SOL', outputMint: 'USDC', quotes: [
+      { quoteId: 'small', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '100000000', outputAmountRaw: '9900000', notionalUsd: 10, observedAt: '2026-12-10T00:00:00.000Z', priceImpactPct: 0.1, routeFeeUsd: 0.01, networkFeeUsd: 0.001 },
+      { quoteId: 'large', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '1000000000', outputAmountRaw: '97000000', notionalUsd: 100, observedAt: '2026-12-10T00:00:01.000Z', priceImpactPct: 3, routeFeeUsd: 0.02, networkFeeUsd: 0.001 },
+    ] });
+    expect(curve.points.map((point) => point.quoteId)).toEqual(['small', 'large']);
+    expect(curve.points[0].outputPerInput).toBeGreaterThan(curve.points[1].outputPerInput as number);
+    expect(() => buildExecutionCapacityCurve({ inputMint: 'SOL', outputMint: 'USDC', quotes: [{ quoteId: 'reuse', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '100', outputAmountRaw: '100', notionalUsd: 1, observedAt: '2026-12-10T00:00:00.000Z', priceImpactPct: 0, routeFeeUsd: 0, networkFeeUsd: 0 }, { quoteId: 'reuse-again', inputMint: 'SOL', outputMint: 'USDC', inputAmountRaw: '100', outputAmountRaw: '100', notionalUsd: 1, observedAt: '2026-12-10T00:00:01.000Z', priceImpactPct: 0, routeFeeUsd: 0, networkFeeUsd: 0 }] })).toThrow(/reused/);
   });
   it('records a forward stream with independent later-policy fills and outcome evaluation', () => {
     const start = createForwardExperiment({ id: 'paper-forward', streamId: 'stream-forward', startedAt: '2026-12-10T00:00:00.000Z', scheduledAt: '2026-12-10T00:01:00.000Z', deadlineAt: '2026-12-10T00:02:00.000Z', requestedNotionalUsdE12: decimalToScaled('100').toString(), requestedInputRaw: '1000000000', inputMint: 'SOL', outputMint: 'USDC', inputDecimals: 9, outputDecimals: 6 });

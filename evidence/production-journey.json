@@ -27,5 +27,5 @@
     "executionCostStatus": "unknown-when-network-fee-unobserved",
     "replayMatches": true
   },
-  "claimsNotMade": ["mainnet settlement", "backend signing", "Phoenix mainnet parity", "exact historical Orca cost basis without deposit history"]
+  "claimsNotMade": ["mainnet settlement", "backend signing", "perpetual venue parity", "exact historical Orca cost basis without deposit history"]
 }

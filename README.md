@@ -1,16 +1,12 @@
 # KEEL — Capital Decision Lab
 
-KEEL is an isolated Next.js + Vercel frontend with a Cloudflare Workers + D1 API boundary for Solana capital decisions. It merges:
+KEEL is an isolated Next.js + Vercel frontend with a Cloudflare Workers + D1 API boundary for Solana capital decisions. The Capital Decision Lab determines where capital belongs, how much should move, when it should move, what risks remain and whether the decision ultimately justified itself.
 
-- **MOLT** — Orca Whirlpools position accounting and liquidity migration analysis.
-- **TEMPO** — Jupiter Swap V2 size-specific execution intelligence and complete paper experiments.
-- **LEEWARD** — CoinGecko historical risk context, hedge sensitivity and explicit Phoenix risk gates.
-
-The Capital Decision Lab is the primary workflow. Every alternative reads the same ticket, inventory, cost assumptions, observation provenance and integer ledger. CoinGecko is the market intelligence layer; Helius/Solana and protocol state are accounting and execution truth.
+Every alternative reads the same verified portfolio state, inventory, cost assumptions, observation provenance and integer ledger. CoinGecko is the defining market-intelligence layer; Helius/Solana and protocol state are accounting and execution truth.
 
 The decision endpoint does not contain a portfolio fixture. It requires explicit paper capital, LP capital and quote notional, then derives the comparison from current CoinGecko prices, CoinGecko Onchain pool discovery/reserves/volume/transactions, selected-pool OHLCV and liquidity events, a Jupiter Swap V2 quote, and a held-out CoinGecko proxy-hedge analysis. Supplying a public wallet address additionally activates the Orca Whirlpools SDK position, range, raw liquidity, principal, fee and reward read path.
 
-The deployed paper experiment records a persistent forward observation stream for three independent policies—immediate, scheduled and liquidity-aware. Start, later observation and subsequent outcome are separate lifecycle actions. A quote is not a fill: inventory, raw quantities, completion, residuals and cost status remain separate, and scheduled/liquidity-aware policies cannot claim execution without a later eligible observation.
+The deployed paper workflow records a persistent forward observation stream for three independent execution policies—immediate, scheduled and liquidity-aware. Start, later observation and subsequent outcome are separate lifecycle actions. A quote is not a fill: inventory, raw quantities, completion, residuals and cost status remain separate, and delayed policies cannot claim execution without a later eligible observation.
 
 The frontend is a native App Router application. `/` is the product introduction; `/overview`, `/markets`, `/positions`, `/decision-lab`, `/execution`, `/risk`, `/activity` and `/settings` are deep-linkable workspace pages with shared wallet, session and portfolio context. No hash route is used.
 
@@ -47,14 +43,14 @@ npm run test:browser # with a local Next server running on :3000
 WORKER_URL=https://keel-capital-api.delealufejoel.workers.dev npm run smoke:worker
 ```
 
-The test suite covers raw-unit valuation, LP principal/fee/reward separation, perpetual collateral/equity, conservation, unique component IDs, quote-backed paper runs, percentage-unit execution costs, objective-sensitive unified alternatives, held-out hedge fitting, margin/liquidation stress and a genuine server-side CoinGecko dependency ablation. Worker builds are dry runs. No CI test broadcasts to mainnet.
+The test suite covers raw-unit valuation, LP principal/fee/reward separation, perpetual collateral/equity, conservation, unique component IDs, quote-backed paper runs, percentage-unit execution costs, movement hurdles, common-capital frontier dominance, size-specific execution curves, objective-sensitive alternatives, held-out hedge fitting, margin/liquidation stress and a genuine server-side CoinGecko dependency ablation. Worker builds are dry runs. No CI test broadcasts to mainnet.
 
 ## How the track integrations are used
 
-- **CoinGecko is indispensable:** mint-keyed Solana pool discovery, reserves, 24-hour volume, transactions, fee fields, selected-pool OHLCV, trades, liquidity events, current market marks and historical token series feed the Markets, Positions, Decision Lab and Risk routes. `KEEL_ABLATION=coingecko` fails the server-side observation path so the dependency cannot be hidden behind a frontend toggle. CoinGecko attribution is shown in the product.
+- **CoinGecko is indispensable:** mint-keyed Solana pool discovery, Analyst filtering when entitled, reserves, 24-hour volume, transactions, fee fields, selected-pool OHLCV, trades, liquidity events, token-security metadata, derivatives funding/open interest, current market marks and historical token series feed the Markets, Positions, Decision Lab and Risk routes. `KEEL_ABLATION=coingecko` fails the server-side observation path so the dependency cannot be hidden behind a frontend toggle. CoinGecko attribution is shown in the product.
 - **Solana is meaningful:** Helius RPC reads public balances and Orca Whirlpool position NFTs, pool/mint identities, ranges, raw underlying quantities, protocol fee/reward quotes and slot-tagged state. Jupiter Swap V2 supplies size-specific quote evidence. Surfpool/LiteSVM evidence remains local protocol-test evidence and is never represented as mainnet settlement.
-- **Paper execution is complete:** every receipt persists observation timestamps, raw quote amounts, pool state, policy inventory, costs, completion, assumptions, rejection reasons and calculation version. D1 receipts are workspace-scoped and idempotent.
-- **Receipts are replayable:** the authoritative Worker recomputes decision tickets, persists TEMPO stream observations and policy events, records later outcomes, and exposes `GET /v1/receipts/:id/replay` for independent state equality checks. API details are in [docs/FRONTEND_HANDOVER.md](docs/FRONTEND_HANDOVER.md).
+- **Paper execution is complete:** every receipt persists observation timestamps, raw quote amounts, pool state, policy inventory, costs, completion, assumptions, rejection reasons and calculation version. D1 receipts are workspace-scoped, idempotent, integrity-checked and concurrency-controlled.
+- **Receipts are replayable:** the authoritative Worker recomputes decision tickets, persists forward observations and policy events, records later outcomes, and exposes `GET /v1/receipts/:id/replay` for independent state equality and tamper checks. API details are in [docs/FRONTEND_HANDOVER.md](docs/FRONTEND_HANDOVER.md).
 
 ## Judge path
 
@@ -82,7 +78,7 @@ Current deployment endpoints:
 - A quote is never a fill. Paper fills are modeled and append-only; residual and missing quantities stay visible.
 - LP NFTs, LP underlying, fees, rewards, collateral and perp notional are separate ledger components.
 - Orca is the only exact LP adapter enabled initially. Other pools are comparison-only until protocol lifecycle evidence exists.
-- Phoenix Rise is local-test-only until market parity, funding, liquidation, oracle freshness and same-ledger reconciliation are proven.
+- Perpetual venue adapters are local-test-only until market parity, funding, liquidation, oracle freshness and same-ledger reconciliation are proven.
 - No backend signer, custody, automatic real-money order, custom contract, gas sponsor or route bypass exists.
 - Live transactions, if later enabled for eligible funded users, must be reviewed and signed per leg, independently simulated, reconciled against confirmed Solana state and idempotently recorded.
 
