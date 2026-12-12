@@ -269,7 +269,7 @@ export function Workspace() {
           <div className="bearings-top">
             <div>
               <h2>{isLive ? 'Liquidity is observable. Capital is not yet committed.' : 'Market intelligence is waiting for a fresh mark.'}</h2>
-              <p>CoinGecko · {timeLabel(market.observedAt)} · {dataStatus}</p>
+            <p>CoinGecko, {timeLabel(market.observedAt)}, {dataStatus.toLowerCase()}</p>
             </div>
             <div className="bearings-controls">
               <button className={intelEnabled ? 'switch on' : 'switch'} onClick={() => setIntelEnabled(!intelEnabled)} aria-pressed={intelEnabled}><span className="knob" /><b>CoinGecko intelligence</b></button>
@@ -283,9 +283,9 @@ export function Workspace() {
 
         <section className="figures reveal" aria-label="Portfolio summary">
           <div><span>Reference NAV</span><b>{formatUsd(equity)}</b><small>User-supplied paper capital</small></div>
-          <div><span>Deployed LP</span><b>{formatUsd(lpCapital)}</b><small>Position input · Orca state if wallet supplied</small></div>
+          <div><span>Deployed LP</span><b>{formatUsd(lpCapital)}</b><small>Position input, Orca state if wallet supplied</small></div>
           <div><span>Free cash</span><b>{formatUsd(residual)}</b><small>Derived from decision ticket</small></div>
-          <div><span>Quote cost</span><b>{formatUsd(decision?.inputs?.executionCostUsd)}</b><small>Jupiter observation · impact + route fees</small></div>
+          <div><span>Quote cost</span><b>{formatUsd(decision?.inputs?.executionCostUsd)}</b><small>Jupiter observation, impact and route fees</small></div>
         </section>
         </>)}
 
@@ -309,7 +309,7 @@ export function Workspace() {
                   <small className="asset-note">{index === 0 ? 'pool activity' : index === 1 ? 'stable quote' : 'long-tail context'}</small>
                 </article>
               ))}
-              <p className="fineprint">Normalized market observations · pool discovery is research, not executable depth. {market.attribution || 'CoinGecko market observations'} · Observed {timeLabel(market.observedAt)} · REST fallback is bounded.</p>
+              <p className="fineprint">Normalized market observations. Pool discovery is research, not executable depth. {market.attribution || 'CoinGecko market observations'}. Observed {timeLabel(market.observedAt)}. REST fallback is bounded.</p>
             </div>
 
             <article className="finding">
@@ -329,11 +329,11 @@ export function Workspace() {
         {show('positions') && (<>
         {/* ───────── POSITIONS ───────── */}
         <section className="block reveal" id="positions">
-          <SectionHead title="Is this LP still earning its place?" kicker="MOLT · Liquidity position" aside={<span className="tag line">Orca Whirlpools · accounting gated</span>} />
+          <SectionHead title="Is this LP still earning its place?" kicker="Liquidity position" aside={<span className="tag line">Orca Whirlpools, accounting gated</span>} />
           <div className="duo">
             <article className="card pos">
               <div className="pos-head">
-                <div><h3>{market.selectedPool?.name || 'Observed pool pending'}</h3><small>CoinGecko Onchain / GeckoTerminal · pool discovery</small></div>
+                <div><h3>{market.selectedPool?.name || 'Observed pool pending'}</h3><small>CoinGecko Onchain / GeckoTerminal, pool discovery</small></div>
                 <span className="q live"><i />Observed</span>
               </div>
               <div className="depth">
@@ -344,7 +344,7 @@ export function Workspace() {
               <dl className="stat-row">
                 <div><dt>Pool reserve</dt><dd>{formatUsd(market.selectedPool?.reserveUsd)}</dd><small>CoinGecko observed</small></div>
                 <div><dt>LP capital</dt><dd>{formatUsd(lpCapital)}</dd><small>Explicit or verified owner state</small></div>
-                <div><dt>Fee capacity</dt><dd className="up">{formatUsd(decision?.inputs ? decision.inputs.currentFeePerDayUsd * horizonDays : null)}</dd><small>Gross share estimate · separate</small></div>
+                <div><dt>Fee capacity</dt><dd className="up">{formatUsd(decision?.inputs ? decision.inputs.currentFeePerDayUsd * horizonDays : null)}</dd><small>Gross share estimate, shown separately</small></div>
               </dl>
               <p className="note"><Icon name="info" size={15} />KEEL uses observed pool reserve, volume, fee percentage and OHLCV. Exact owner Orca principal, fees and rewards are decoded only when a public wallet address is supplied.</p>
             </article>
@@ -409,7 +409,7 @@ export function Workspace() {
                       {decision.result.alternatives.map((alternative) => (
                         <button key={alternative.id} role="radio" aria-checked={selectedAlternative === alternative.id} className={selectedAlternative === alternative.id ? 'path on' : 'path'} onClick={() => setSelectedAlternative(alternative.id)}>
                           <span className="path-top">
-                            <span className="path-name"><b>{alternative.label}</b><small>{alternative.feasibility.replace('-', ' ')} · {alternative.breakEvenDays ? `${alternative.breakEvenDays.toFixed(1)}d fee break-even` : 'no fee-only break-even'}</small></span>
+                            <span className="path-name"><b>{alternative.label}</b><small>{alternative.feasibility.replace('-', ' ')}. {alternative.breakEvenDays ? `${alternative.breakEvenDays.toFixed(1)}d fee break-even` : 'no fee-only break-even'}</small></span>
                             <span className="path-val"><b className={alternative.netChangeUsd >= 0 ? 'up' : 'down'}>{alternative.netChangeUsd >= 0 ? '+' : ''}{formatUsd(alternative.netChangeUsd)}</b><small>observed/modelled net</small></span>
                           </span>
                           <span className="path-bar"><i className={alternative.netChangeUsd >= 0 ? 'pos' : 'neg'} style={{ width: `${Math.max(3, (Math.abs(alternative.netChangeUsd) / maxNet) * 100)}%` }} /></span>
@@ -437,10 +437,10 @@ export function Workspace() {
         {show('execution') && (<>
         {/* ───────── EXECUTION ───────── */}
         <section className="block reveal" id="execution">
-          <SectionHead title="Measure the move before making it." kicker="TEMPO · Execution intelligence" aside={<span className="tag line ok">Paper execution · persistent</span>} />
+          <SectionHead title="Measure the move before making it." kicker="Execution intelligence" aside={<span className="tag line ok">Paper execution, persistent</span>} />
           <div className="duo wide-left">
             <article className="card exp">
-              <div className="card-head"><div><h3>Forward experiment</h3><small>One intent · three policy budgets · no pool liquidity consumed.</small></div><span className={quote?.mode === 'quote-only' ? 'q live' : 'q'}><i />{quote?.mode === 'quote-only' ? 'Quote ready' : 'Waiting'}</span></div>
+              <div className="card-head"><div><h3>Forward experiment</h3><small>One intent, three policy budgets, no pool liquidity consumed.</small></div><span className={quote?.mode === 'quote-only' ? 'q live' : 'q'}><i />{quote?.mode === 'quote-only' ? 'Quote ready' : 'Waiting'}</span></div>
               <div className="lane">
                 <div className="node-token"><i className="coin c0">S</i><b>SOL</b><small>{quote?.inputAmountRaw ? `${(Number(quote.inputAmountRaw) / 1e9).toFixed(6)}` : '—'}</small></div>
                 <div className="wire"><i /><span>{timeLabel(quote?.observedAt)}</span></div>
@@ -482,7 +482,7 @@ export function Workspace() {
         {show('risk') && (<>
         {/* ───────── RISK ───────── */}
         <section className="block reveal" id="risk">
-          <SectionHead title="Know what remains exposed." kicker="LEEWARD · Portfolio risk" aside={<span className="tag line warn">Phoenix · local test gate</span>} />
+          <SectionHead title="Know what remains exposed." kicker="Portfolio risk" aside={<span className="tag line warn">Perpetual venue, local test gate</span>} />
           <div className="duo wide-left">
             <article className="card exposure">
               <div className="card-head"><div><h3>Exposure map</h3><small>Held-out CoinGecko history, not a fixed basket.</small></div><span className="beta">β {hedgeBeta?.toFixed(2) || '—'}</span></div>
@@ -495,11 +495,11 @@ export function Workspace() {
                   <path className="ln b" d="M0 110 C50 106 80 118 120 104 S190 90 230 96 S310 76 350 78 S390 68 400 64" />
                 </svg>
                 <div className="plot-x"><span>Now</span><span>+1d</span><span>+3d</span><span>+5d</span></div>
-                <em>Schematic · not a forecast</em>
+                <em>Schematic, not a forecast</em>
               </div>
               <dl className="stat-row three">
                 <div><dt>LP historical downside</dt><dd>{formatUsd(decision?.result.alternatives.find((item) => item.id === 'stay')?.downsideUsd)}</dd><small>CoinGecko OHLCV-derived</small></div>
-                <div><dt>Hedge cost</dt><dd>{formatUsd(decision?.inputs?.hedgeCostUsd)}</dd><small>quote notional · fee sensitivity</small></div>
+                  <div><dt>Hedge cost</dt><dd>{formatUsd(decision?.inputs?.hedgeCostUsd)}</dd><small>Quote notional, fee sensitivity</small></div>
                 <div><dt>Liquidation</dt><dd className="warn">Gated</dd><small>Phoenix venue parity required</small></div>
               </dl>
             </article>
@@ -507,7 +507,7 @@ export function Workspace() {
             <article className="card hedges">
               <div className="card-head"><div><h3>Hedge candidates</h3><small>Out-of-sample fit with funding sensitivity.</small></div><span className="tag line bad">No auto-trade</span></div>
               <div className="hedge on">
-                <div className="hedge-top"><span className="radio on" /><span><b>{decision?.evidence?.hedge?.selectedAsset ? `${decision.evidence.hedge.selectedAsset.toUpperCase()} / SOL proxy` : 'Awaiting decision ticket'}</b><small>held-out historical sensitivity · not protection</small></span><strong>{formatUsd(decision?.inputs?.hedgeDownsideOffsetUsd)}</strong></div>
+                  <div className="hedge-top"><span className="radio on" /><span><b>{decision?.evidence?.hedge?.selectedAsset ? `${decision.evidence.hedge.selectedAsset.toUpperCase()} / SOL proxy` : 'Awaiting decision ticket'}</b><small>Held-out historical sensitivity, not protection</small></span><strong>{formatUsd(decision?.inputs?.hedgeDownsideOffsetUsd)}</strong></div>
                 <div className="meter"><i style={{ width: '72%' }} /></div>
                 <p>Downside offset is derived from CoinGecko historical returns; basis, funding, margin and liquidation remain separately disclosed.</p>
               </div>
@@ -527,9 +527,9 @@ export function Workspace() {
           <SectionHead title="Everything leaves a trail." kicker="Accountability" aside={<button className="link" onClick={() => setNotice('Activity is private to this browser workspace until the Worker/D1 URL is configured.')}>Workspace privacy <Icon name="arrow-up-right" size={14} /></button>} />
           <div className="duo wide-left">
             <ol className="timeline card">
-              <li><span className="pin ok"><Icon name="check" size={13} /></span><div><b>CoinGecko observation recorded</b><small>{timeLabel(market.observedAt)} · source digest retained</small></div><span className="mode">{market.mode}</span></li>
-              {latestRun && <li><span className="pin"><Icon name="arrow-up-right" size={13} /></span><div><b>Paper experiment {latestRun.id}</b><small>{latestRun.policies.length} policies · modeled outcomes</small></div><span className="mode">paper</span></li>}
-              {decision && <li><span className="pin coral"><Icon name="sparkles" size={13} /></span><div><b>Decision ticket {decision.id}</b><small>{decision.objective} · {horizonDays} day horizon</small></div><span className="mode">ledger</span></li>}
+              <li><span className="pin ok"><Icon name="check" size={13} /></span><div><b>CoinGecko observation recorded</b><small>{timeLabel(market.observedAt)}. Source digest retained</small></div><span className="mode">{market.mode}</span></li>
+              {latestRun && <li><span className="pin"><Icon name="arrow-up-right" size={13} /></span><div><b>Paper experiment {latestRun.id}</b><small>{latestRun.policies.length} policies. Modeled outcomes</small></div><span className="mode">paper</span></li>}
+              {decision && <li><span className="pin coral"><Icon name="sparkles" size={13} /></span><div><b>Decision ticket {decision.id}</b><small>{decision.objective}. {horizonDays} day horizon</small></div><span className="mode">ledger</span></li>}
               <li><span className="pin mute"><Icon name="lock" size={13} /></span><div><b>Live settlement gate</b><small>funded user, eligibility, simulation and explicit signature required</small></div><span className="mode hold">paused</span></li>
             </ol>
             <div className="card gates">
@@ -555,7 +555,7 @@ export function Workspace() {
               <input id="address" placeholder="Paste a public address" value={address} onChange={(event) => setAddress(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void readPortfolio(); }} />
               <button className="pill dark" onClick={() => void readPortfolio()}>Read account<span className="chip-arrow"><Icon name="arrow-up-right" size={14} /></span></button>
             </div>
-            {portfolio && <small className={portfolio.status === 'ok' ? 'result ok' : 'result warn'}>{portfolio.status === 'ok' ? `${portfolio.sol?.toFixed(4)} SOL · slot ${portfolio.slot} · ${portfolio.tokens?.length || 0} token accounts` : portfolio.message}</small>}
+            {portfolio && <small className={portfolio.status === 'ok' ? 'result ok' : 'result warn'}>{portfolio.status === 'ok' ? `${portfolio.sol?.toFixed(4)} SOL, slot ${portfolio.slot}, ${portfolio.tokens?.length || 0} token accounts` : portfolio.message}</small>}
           </div>
         </section>
         </>)}
