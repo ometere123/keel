@@ -4,18 +4,18 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "workspaces": [
     "apps/web",
     "packages/*"
   ],
   "scripts": {
-    "dev": "next dev apps/web",
-    "build": "next build apps/web",
-    "build:vercel": "next build apps/web",
+    "dev": "next dev apps/web --webpack",
+    "build": "next build apps/web --webpack",
+    "build:vercel": "next build apps/web --webpack",
     "start": "next start apps/web",
-    "lint": "next lint apps/web",
+    "lint": "eslint apps/web",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:finance": "vitest run packages/engine/test",
@@ -35,18 +35,18 @@
     "@solana/spl-token": "^0.4.14",
     "@solana/web3.js": "^1.98.4",
     "bn.js": "^5.2.1",
-    "next": "^14.2.35",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "next": "16.5.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "undici": "^6.21.2"
   },
   "devDependencies": {
     "@types/bn.js": "^5.2.0",
     "@types/node": "^22.10.2",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "eslint": "^8.57.1",
-    "eslint-config-next": "^14.2.35",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "16.5.2",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",

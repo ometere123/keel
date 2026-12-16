@@ -75,12 +75,14 @@ export function Workspace() {
     void refreshData();
     try {
       const saved = JSON.parse(window.localStorage.getItem('keel:paper-runs') || '[]') as PaperRun[];
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only state must be read after hydration
       if (Array.isArray(saved)) setRuns(saved);
     } catch { /* local persistence is optional */ }
   }, []);
 
   const [sessionToken, setSessionToken] = useState('');
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only state must be read after hydration
     try { setSessionToken(window.localStorage.getItem('keel:workspace-token') || ''); } catch { /* optional */ }
   }, []);
   useEffect(() => {
